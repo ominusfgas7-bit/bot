@@ -1,4 +1,4 @@
-const { rand } = require('../util')
+const { rand, log } = require('../util')
 const { state, remember, isDangerous } = require('../memory/stateManager')
 
 module.exports = (bot, nav, allowLoot) => {
@@ -11,7 +11,11 @@ module.exports = (bot, nav, allowLoot) => {
       const seen = state.explored.some(e => Math.hypot(e.x - target.x, e.z - target.z) < 24)
       if (!seen && !isDangerous(target)) break
     }
-    await bot.pathfinder.goto(new nav.goals.GoalNearXZ(target.x, target.z, 4)).catch(() => {})
+    log('explore', `walking to ${Math.round(target.x)} ${Math.round(target.z)}`)
+    const timer = setTimeout(() => nav.stop(), 30000)
+    await bot.pathfinder.goto(new nav.goals.GoalNearXZ(target.x, target.z, 4))
+      .catch(e => log('explore', 'could not get there: ' + e.message))
+    clearTimeout(timer)
     remember('explored', bot.entity.position)
   }
   // village / structure loot: chests the bot has not opened yet

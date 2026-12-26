@@ -1,4 +1,5 @@
 const { Vec3 } = require('vec3')
+const { log } = require('../util')
 
 module.exports = (bot, ctx) => {
   const AIR = ['air', 'cave_air']
@@ -7,12 +8,42 @@ module.exports = (bot, ctx) => {
   const exposed = p => SIDES.some(d => AIR.includes(bot.blockAt(p.offset(...d))?.name))
   let dir = new Vec3(1, 0, 0)
 
+  const skip = new Map() // unreachable blocks, ignored for 2 minutes
+  const withTimeout = (promise, ms) => {
+    let timer
+    return Promise.race([promise, new Promise((resolve, reject) => {
+      timer = setTimeout(() => { ctx.nav.stop(); reject(new Error('took too long')) }, ms)
+    })]).finally(() => clearTimeout(timer))
+  }
+
+  // returns true only if something was really mined
   async function collect (test, amount = 1) {
-    const targets = bot.findBlocks({ matching: b => !!b && test(b.name), maxDistance: 48, count: 48 })
-      .filter(exposed).slice(0, amount).map(p => bot.blockAt(p)).filter(Boolean)
-    if (!targets.length) return false
-    await bot.collectBlock.collect(targets, { ignoreNoPath: true })
-    return true
+    const found = bot.findBlocks({ matching: b => !!b && test(b.name), maxDistance: 48, count: 96 })
+      .filter(p => exposed(p) && !(skip.get(p.toString()) > Date.now()))
+    let mined = 0, failed = 0
+    for (const pos of found) {
+      if (mined >= amount || failed >= 3 || ctx.interrupted()) break
+      const name = bot.blockAt(pos)?.name
+      try {
+        await withTimeout(ctx.nav.go(pos, 3), 20000)
+        const block = bot.blockAt(pos)
+        if (!block || !test(block.name)) continue
+        if (!bot.canDigBlock(block)) throw new Error('cannot reach it from here')
+        await bot.tool.equipForBlock(block)
+        await withTimeout(bot.dig(block), 20000)
+        await bot.waitForTicks(10)
+        if (bot.blockAt(pos)?.name === name) throw new Error('block came back (protected area?)')
+        mined++
+        log('mine', `got ${name}`)
+        await withTimeout(ctx.nav.go(pos, 1), 6000).catch(() => {}) // pick up the drop
+      } catch (e) {
+        if (ctx.interrupted()) break
+        failed++
+        skip.set(pos.toString(), Date.now() + 120000)
+        log('mine', `skipping ${name} at ${pos.x} ${pos.y} ${pos.z}: ${e.message}`)
+      }
+    }
+    return mined > 0
   }
   const danger = p => ['lava', 'water', 'fire', null].includes(bot.blockAt(p)?.name ?? null)
 
