@@ -1,5 +1,5 @@
 const { tier } = require('../util')
-const GEAR = [['pickaxe', 3], ['sword', 2], ['chestplate', 8], ['leggings', 7], ['helmet', 5], ['boots', 4], ['axe', 3]]
+const GEAR = [['pickaxe', 3], ['sword', 2], ['chestplate', 8], ['leggings', 7], ['helmet', 5], ['boots', 4], ['axe', 3], ['spear', 1]]
 
 module.exports = (bot, ctx) => {
   const { inv, craft, gather, mining, explore } = ctx
@@ -35,6 +35,8 @@ module.exports = (bot, ctx) => {
       if (!await mining.collect(n => n.endsWith(mat + '_ore'), 3)) await mining.stripMine(mat === 'iron' ? 16 : -54)
       return
     }
+    if (!ctx.hasHome()) return ctx.base()
+    if (ctx.cfg.features.trial && await ctx.trial()) return
     if (await ctx.nether.step()) return
     if (ctx.cfg.features.enchant && await ctx.enchant()) return
     if (await explore.loot()) return

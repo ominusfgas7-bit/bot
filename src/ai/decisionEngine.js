@@ -2,7 +2,7 @@ const { sleep, rand, log } = require('../util')
 const { state, save, flat } = require('../memory/stateManager')
 
 module.exports = (bot, ctx) => {
-  let alive = true, paused = false, following = null, generation = 0, stepGen = 0
+  let alive = true, paused = false, following = null, generation = 0, stepGen = 0, fleeing = false, lastFlee = 0
 
   ctx.interrupted = () => stepGen !== generation
   ctx.interrupt = () => {
@@ -21,6 +21,14 @@ module.exports = (bot, ctx) => {
     if (combat.target?.type === 'player') return
     const enemy = threats.enemies(16)[0]
     if (enemy && !paused) return combat.engage(enemy, 'enemy list')
+    // any stranger in range: drop everything and sprint away (unless they already attacked)
+    const stranger = ctx.cfg.avoidPlayers && !paused && !following && threats.strangers(ctx.cfg.avoidRadius)[0]
+    if (stranger) {
+      if (!fleeing) { fleeing = true; ctx.interrupt(); combat.end() }
+      if (Date.now() - lastFlee > 1500) { lastFlee = Date.now(); ctx.nav.flee(stranger.position) }
+      return
+    }
+    if (fleeing) { fleeing = false; ctx.nav.stop() }
     const mob = threats.mobs(8)[0]
     if (mob && (!combat.target || combat.reason === 'hunt')) combat.engage(mob, 'hostile')
   }
@@ -40,8 +48,13 @@ module.exports = (bot, ctx) => {
     await ctx.gear()
   }
   async function goHome () {
-    const { home } = state
-    await ctx.nav.go(home, 3)
+    const { home, serverHome } = state
+    if (serverHome && ctx.nav.distance(home) > 8) {
+      ctx.nav.stop()
+      bot.chat(ctx.cfg.home.tpCommand)
+      await sleep(6000) // stand still for teleport warmup
+    }
+    if (ctx.nav.distance(home) > 8) await ctx.nav.go(home, 3)
     const chest = bot.findBlock({ matching: bot.registry.blocksByName.chest.id, maxDistance: 8 })
     if (chest) await ctx.inv.deposit(chest)
     else if (ctx.inv.find('chest')) await ctx.craft.place('chest')
@@ -51,7 +64,7 @@ module.exports = (bot, ctx) => {
   async function loop () {
     while (alive) {
       await sleep(rand(200, 600))
-      if (!bot.entity || paused || following || ctx.combat.target || bot.isSleeping) continue
+      if (!bot.entity || paused || following || fleeing || ctx.combat.target || bot.isSleeping) continue
       stepGen = generation
       try { await step() } catch (e) {
         log.debug('ai', e.stack)
@@ -61,13 +74,12 @@ module.exports = (bot, ctx) => {
   }
   const timer = setInterval(watch, 250)
   const saver = setInterval(save, 60000)
-  if (!state.home && bot.entity) state.home = flat(bot.entity.position)
   loop()
 
   return {
     stop () { alive = false; clearInterval(timer); clearInterval(saver); save() },
     pause () { paused = !paused; following = null; ctx.combat.end(); ctx.interrupt(); return paused },
     follow (entity) { following = entity; ctx.interrupt(); ctx.nav.follow(entity) },
-    setHome (pos) { state.home = flat(pos); save() }
+    setHome (pos) { state.home = flat(pos); state.serverHome = false; save() }
   }
 }

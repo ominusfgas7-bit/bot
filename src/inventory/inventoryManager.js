@@ -25,7 +25,9 @@ module.exports = bot => {
   // weapon slot 0, pickaxe 1, axe 2, food 7, blocks 8
   async function hotbar () {
     const food = items().find(i => bot.registry.foodsByName[i.name] && !JUNK.includes(i.name))
-    const layout = [[0, best('sword')], [1, best('pickaxe')], [2, best('axe')], [7, food], [8, block()]]
+    // everything a fight needs sits on the hotbar so swaps are instant
+    const layout = [[0, best('sword')], [1, best('pickaxe')], [2, best('axe')], [3, find('mace') || find('lava_bucket')],
+      [4, find('wind_charge') || find('water_bucket')], [5, find('cobweb')], [6, find('firework_rocket')], [7, food], [8, block()]]
     for (const [slot, item] of layout) {
       if (item && item.slot !== 36 + slot) await bot.moveSlotItem(item.slot, 36 + slot)
     }

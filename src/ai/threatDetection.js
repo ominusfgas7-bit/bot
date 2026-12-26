@@ -1,6 +1,6 @@
 const HOSTILE = ['zombie', 'husk', 'drowned', 'zombie_villager', 'skeleton', 'stray', 'bogged', 'creeper', 'spider',
   'cave_spider', 'witch', 'pillager', 'vindicator', 'evoker', 'ravager', 'vex', 'phantom', 'blaze', 'ghast',
-  'wither_skeleton', 'piglin_brute', 'hoglin', 'guardian', 'elder_guardian', 'slime', 'magma_cube', 'silverfish']
+  'wither_skeleton', 'breeze', 'piglin_brute', 'hoglin', 'guardian', 'elder_guardian', 'slime', 'magma_cube', 'silverfish']
 
 module.exports = (bot, ctx) => {
   const { cfg } = ctx
@@ -12,5 +12,8 @@ module.exports = (bot, ctx) => {
     .filter(p => p.entity && cfg.enemies.includes(p.username) && !isFriend(p.username) && dist(p.entity) < range)
     .map(p => p.entity)
   const lowHealth = () => bot.health <= ({ easy: 10, normal: 8, hard: 6 }[cfg.difficulty] ?? 8)
-  return { mobs, enemies, isFriend, lowHealth, dist, HOSTILE }
+  const strangers = range => Object.values(bot.players)
+    .filter(p => p.entity && p.username !== bot.username && !isFriend(p.username) && dist(p.entity) < range)
+    .map(p => p.entity).sort((a, b) => dist(a) - dist(b))
+  return { strangers, mobs, enemies, isFriend, lowHealth, dist, HOSTILE }
 }

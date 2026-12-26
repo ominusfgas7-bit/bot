@@ -6,6 +6,7 @@ module.exports = bot => {
   const setup = () => {
     const m = new Movements(bot)
     m.canDig = true
+    m.allowSprinting = true
     m.maxDropDown = 3
     m.allowParkour = false
     bot.pathfinder.setMovements(m)
@@ -20,5 +21,6 @@ module.exports = bot => {
     bot.pathfinder.setGoal(new goals.GoalNearXZ(to.x, to.z, 2))
   }
   const follow = entity => bot.pathfinder.setGoal(new goals.GoalFollow(entity, 2), true)
-  return { setup, go, stop, flee, follow, goals }
+  const distance = p => bot.entity.position.distanceTo(new Vec3(p.x, p.y, p.z))
+  return { distance, setup, go, stop, flee, follow, goals }
 }

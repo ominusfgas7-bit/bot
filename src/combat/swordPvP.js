@@ -1,34 +1,38 @@
 const { rand } = require('../util')
+const REACH = 3.0      // vanilla survival reach: hits from further away don't land
+const SPACE = 3.5      // where the bot waits while its attack recharges
 
 module.exports = (bot, ctx) => {
-  let strafe = 'left', nextSwitch = 0
+  let strafe = 'left', nextSwitch = 0, tapUntil = 0, critNext = false
   return async function sword (target, d, style) {
     await ctx.equip.weapon()
     const ready = ctx.cooldownReady()
     const now = Date.now()
-    if (now > nextSwitch) { strafe = strafe === 'left' ? 'right' : 'left'; nextSwitch = now + rand(500, 1400) }
-    bot.setControlState('left', d < 4 && strafe === 'left')
-    bot.setControlState('right', d < 4 && strafe === 'right')
+    if (now > nextSwitch) { strafe = strafe === 'left' ? 'right' : 'left'; nextSwitch = now + rand(350, 1100) }
+    bot.setControlState('left', d < 5 && strafe === 'left')
+    bot.setControlState('right', d < 5 && strafe === 'right')
 
-    // spacing: s-tap back out if too close, especially when defensive
-    const ideal = style === 'aggressive' ? 2.4 : 2.9
-    bot.setControlState('forward', d > ideal)
-    bot.setControlState('back', d < ideal - 0.9 || (style === 'defensive' && !ready && d < 3.2))
-    bot.setControlState('sprint', d > ideal)
+    const tapping = now < tapUntil          // w-tap: let go of forward to reset sprint
+    const forward = !tapping && (ready ? d > 2.6 : d > SPACE + 0.2)
+    bot.setControlState('forward', forward)
+    bot.setControlState('sprint', forward)
+    bot.setControlState('back', !ready && d < (style === 'defensive' ? SPACE : SPACE - 0.4)) // s-tap spacing
+    bot.setControlState('jump', forward && d > 7)
 
-    // crit: jump, then hit while falling. otherwise sprint hit with w-tap reset
-    const crit = style !== 'aggressive'
-    if (crit && ready && d < 3.2 && bot.entity.onGround) {
+    if (!ready || d > REACH) return
+    if (critNext && bot.entity.onGround) {   // jump now, hit on the way down
       bot.setControlState('sprint', false)
       bot.setControlState('jump', true)
       return
     }
-    bot.setControlState('jump', !crit && d > 6)
     const falling = !bot.entity.onGround && bot.entity.velocity.y < -0.08
-    if (ready && d <= 3 && (!crit || falling)) {
-      ctx.swing(target)
-      bot.setControlState('forward', false)
-      bot.setControlState('sprint', false) // released until next tick = sprint reset
+    if (critNext) {
+      if (!falling) return
+      bot.setControlState('sprint', false)
     }
+    ctx.swing(target)
+    tapUntil = now + 120
+    // mix sprint knockback combos with crits so it is harder to read
+    critNext = Math.random() < (style === 'aggressive' ? 0.2 : 0.5)
   }
 }

@@ -10,10 +10,14 @@ module.exports = (bot, ctx) => {
   const mob = require('./mobCombat')(bot, ctx)
   const mace = require('./macePvP')(bot, ctx)
   const crystal = require('./crystalPvP')(bot, ctx)
+  const web = require('./cobweb')(bot, ctx)
+  const uhc = require('./uhc')(bot, ctx)
+  const spear = require('./spear')(bot, ctx)
+  ctx.markSwing = () => { lastSwing = Date.now() }
 
   ctx.cooldownReady = () => {
     const name = bot.heldItem?.name || ''
-    const ms = name.endsWith('_axe') ? 1050 : name === 'mace' ? 1700 : name.endsWith('_sword') ? 625 : 300
+    const ms = name.endsWith('_axe') ? 1050 : name === 'mace' ? 1700 : name.endsWith('_spear') ? 1100 : name.endsWith('_sword') ? 625 : 300
     return Date.now() - lastSwing >= ms + (ctx.cfg.difficulty === 'easy' ? 250 : ctx.cfg.difficulty === 'hard' ? 0 : 80)
   }
   ctx.swing = entity => { lastSwing = Date.now(); bot.attack(entity); stats.hit() }
@@ -40,7 +44,16 @@ module.exports = (bot, ctx) => {
     if (target.type !== 'player' && Date.now() - lastSwing > 15000) { target.ignoreUntil = Date.now() + 60000; return end() }
     busy = true
     try {
+      if (await uhc.extinguish()) return
+      // heal mid fight instead of only running
+      if (target.type === 'player' && bot.health < 13 && (ctx.inv.find('golden_apple') || ctx.inv.find('enchanted_golden_apple'))) {
+        await ctx.equip.offhand()
+        bot.setControlState('forward', false); bot.setControlState('back', true)
+        await ctx.food.eat(true)
+        return bot.setControlState('back', false)
+      }
       if (ctx.threats.lowHealth()) {
+        if (target.type === 'player') await uhc.runningWeb(target)
         ctx.nav.flee(target.position)
         await ctx.equip.offhand()
         await ctx.food.eat(true)
@@ -51,6 +64,8 @@ module.exports = (bot, ctx) => {
       if (target.type !== 'player') return await mob(target, d)
 
       style = ctx.strategy.choose(target)
+      if (d > 6 && mace.canElytra()) return await mace.elytra(target)
+      if (ctx.cfg.features.spear && spear.canCharge(target, d)) return await spear.charge(target)
       if (d > 8) {
         if (ctx.ranged.canShoot() && d > 12) return await ctx.ranged.shoot(target)
         return bot.pathfinder.setGoal(new ctx.nav.goals.GoalFollow(target, 2), true)
@@ -63,10 +78,15 @@ module.exports = (bot, ctx) => {
       if (crystal.canAnchor()) return await crystal.anchor(target)
       if (mace.can() && d > 2) return await mace.smash(target)
       // entity metadata flag 8 holds "using item / shield up" for living entities
+      if (await web(target, d)) return
+      if (await uhc.lava(target, d)) return
       const theyBlock = target.equipment?.[1]?.name === 'shield' && (target.metadata?.[8] & 1)
       if (theyBlock && ctx.inv.best('axe')) return await axe(target, d)
+      // spear outranges swords: poke with it until they get inside, then swap to sword
+      if (ctx.cfg.features.spear && spear.has() && d > 3.1 && d < 4.5) return await spear.jab(target, d)
       await sword(target, d, style)
-      if (style === 'defensive' && shield && !ctx.cooldownReady() && d < 4) { bot.activateItem(true); blocking = true }
+      const theirAxe = target.equipment?.[0]?.name?.endsWith('_axe')
+      if (style !== 'aggressive' && !theirAxe && shield && !ctx.cooldownReady() && d < 4) { bot.activateItem(true); blocking = true }
     } catch (e) {
       log('combat', e.message)
     } finally { busy = false }

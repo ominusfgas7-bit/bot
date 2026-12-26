@@ -19,7 +19,9 @@ module.exports = (bot, ctx) => async function mob (target, d) {
   if (d > 4) return bot.pathfinder.setGoal(new nav.goals.GoalFollow(target, 2), true)
   nav.stop()
   await bot.lookAt(target.position.offset(0, (target.height || 1.6) * 0.8, 0), true)
-  bot.setControlState('back', target.name === 'creeper' ? d < 3.5 : d < 1.8)
-  bot.setControlState('forward', d > 2.9)
+  // keep ~3.5 blocks while recharging, step in to 3 to hit
+  const ready = ctx.cooldownReady()
+  bot.setControlState('back', !ready && d < 3.3)
+  bot.setControlState('forward', ready ? d > 2.8 : d > 3.7)
   if (d <= 3 && ctx.cooldownReady()) ctx.swing(target)
 }

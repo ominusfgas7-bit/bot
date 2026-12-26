@@ -1,9 +1,12 @@
 {
-  "server": { "host": "localhost", "port": 25565, "username": "SoldanBot", "auth": "offline", "version": false },
+  "server": { "host": "localhost", "port": 25565, "username": "SoldanBot", "auth": "offline", "version": "1.21.11" },
   "owners": [],
   "friends": [],
   "enemies": [],
-  "difficulty": "normal",
-  "features": { "crystal": false, "anchor": false, "mace": true, "nether": false, "enchant": true, "loot": false },
+  "difficulty": "hard",
+  "avoidPlayers": true,
+  "avoidRadius": 100,
+  "home": { "setCommand": "/sethome base", "tpCommand": "/home base", "depth": -40 },
+  "features": { "crystal": false, "anchor": false, "mace": true, "nether": false, "enchant": true, "loot": false, "trial": true, "lava": true, "elytra": true, "spear": true },
   "logLevel": "info"
 }

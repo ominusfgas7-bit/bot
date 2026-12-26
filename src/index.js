@@ -8,7 +8,8 @@ const server = {
   ...cfg.server,
   host: process.env.MC_HOST || cfg.server.host,
   port: Number(process.env.MC_PORT || cfg.server.port),
-  username: process.env.MC_USERNAME || cfg.server.username
+  username: process.env.MC_USERNAME || cfg.server.username,
+  version: process.env.MC_VERSION || cfg.server.version
 }
 log.setLevel(cfg.logLevel)
 let wait = 10000
@@ -39,6 +40,8 @@ function start () {
     ctx.gather = require('./survival/resourceGathering')(bot, ctx)
     ctx.enchant = require('./progression/enchantments')(bot, ctx)
     ctx.nether = require('./progression/netherProgression')(bot, ctx)
+    ctx.base = require('./progression/homeBase')(bot, ctx)
+    ctx.trial = require('./progression/trialChamber')(bot, ctx)
     ctx.gear = require('./progression/gearProgression')(bot, ctx)
     ctx.ranged = require('./combat/rangedCombat')(bot, ctx)
     ctx.combat = require('./combat/combatEngine')(bot, ctx)
@@ -55,7 +58,10 @@ function start () {
     const hit = Object.values(bot.players).find(p => p.entity && p.username !== bot.username &&
       !ctx.threats.isFriend(p.username) && Date.now() - (swings[p.username] || 0) < 400 &&
       ctx.threats.dist(p.entity) < 4)
-    if (hit) ctx.combat.engage(hit.entity, 'attacked me')
+    if (!hit) return
+    ctx.combat.engage(hit.entity, 'attacked me')
+    // jump reset: jumping as the hit lands cuts knockback
+    if (bot.entity.onGround) { bot.setControlState('jump', true); setTimeout(() => bot.setControlState('jump', false), 100) }
   })
 
   bot.on('chat', (user, msg) => {
