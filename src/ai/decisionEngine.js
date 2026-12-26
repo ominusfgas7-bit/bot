@@ -1,0 +1,73 @@
+const { sleep, rand, log } = require('../util')
+const { state, save, flat } = require('../memory/stateManager')
+
+module.exports = (bot, ctx) => {
+  let alive = true, paused = false, following = null, generation = 0, stepGen = 0
+
+  ctx.interrupted = () => stepGen !== generation
+  ctx.interrupt = () => {
+    generation++
+    bot.collectBlock.cancelTask().catch(() => {})
+    bot.stopDigging()
+    ctx.nav.stop()
+  }
+
+  // priority 1: threats (checked 4x a second, interrupts anything below)
+  function watch () {
+    if (!bot.entity || bot.isSleeping) return
+    const { threats, combat } = ctx
+    const creeper = threats.mobs(4).find(e => e.name === 'creeper')
+    if (creeper && bot.health < 14) { ctx.interrupt(); combat.end(); return ctx.nav.flee(creeper.position) }
+    if (combat.target?.type === 'player') return
+    const enemy = threats.enemies(16)[0]
+    if (enemy && !paused) return combat.engage(enemy, 'enemy list')
+    const mob = threats.mobs(8)[0]
+    if (mob && (!combat.target || combat.reason === 'hunt')) combat.engage(mob, 'hostile')
+  }
+
+  async function step () {
+    const { food, equip, inv, shelter } = ctx
+    await equip.armor()
+    await equip.offhand()
+    if (bot.food < 18) await food.eat()
+    if (food.supply() < 4 && await food.hunt()) return
+    if (bot.health < 8) { await sleep(3000); return }
+    if (await shelter.sleepInBed().catch(() => false)) return
+    await inv.tidy()
+    await inv.hotbar()
+    const valuables = inv.items().filter(i => inv.VALUABLE.test(i.name)).reduce((n, i) => n + i.count, 0)
+    if (state.home && valuables > 24) return goHome()
+    await ctx.gear()
+  }
+  async function goHome () {
+    const { home } = state
+    await ctx.nav.go(home, 3)
+    const chest = bot.findBlock({ matching: bot.registry.blocksByName.chest.id, maxDistance: 8 })
+    if (chest) await ctx.inv.deposit(chest)
+    else if (ctx.inv.find('chest')) await ctx.craft.place('chest')
+    else await ctx.craft.craft('chest')
+  }
+
+  async function loop () {
+    while (alive) {
+      await sleep(rand(200, 600))
+      if (!bot.entity || paused || following || ctx.combat.target || bot.isSleeping) continue
+      stepGen = generation
+      try { await step() } catch (e) {
+        log.debug('ai', e.stack)
+        if (!ctx.interrupted()) { log('ai', 'retry: ' + e.message); await sleep(1500) }
+      }
+    }
+  }
+  const timer = setInterval(watch, 250)
+  const saver = setInterval(save, 60000)
+  if (!state.home && bot.entity) state.home = flat(bot.entity.position)
+  loop()
+
+  return {
+    stop () { alive = false; clearInterval(timer); clearInterval(saver); save() },
+    pause () { paused = !paused; following = null; ctx.combat.end(); ctx.interrupt(); return paused },
+    follow (entity) { following = entity; ctx.interrupt(); ctx.nav.follow(entity) },
+    setHome (pos) { state.home = flat(pos); save() }
+  }
+}

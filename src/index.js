@@ -1,0 +1,94 @@
+const mineflayer = require('mineflayer')
+const cfg = require('./config.json')
+const { log, rand } = require('./util')
+const stats = require('./memory/combatStatistics')
+
+// env vars override config.json so you never need to commit your server address
+const server = {
+  ...cfg.server,
+  host: process.env.MC_HOST || cfg.server.host,
+  port: Number(process.env.MC_PORT || cfg.server.port),
+  username: process.env.MC_USERNAME || cfg.server.username
+}
+log.setLevel(cfg.logLevel)
+let wait = 10000
+
+function start () {
+  const bot = mineflayer.createBot(server)
+  const ctx = { cfg }
+  let brain = null
+
+  ctx.nav = require('./navigation/pathfinding')(bot)
+  bot.loadPlugin(require('mineflayer-tool').plugin)
+  bot.loadPlugin(require('mineflayer-collectblock').plugin)
+
+  bot.once('spawn', async () => {
+    log('bot', `spawned on ${bot.version}`)
+    wait = 10000
+    await bot.waitForTicks(40).catch(() => {})
+    ctx.nav.setup()
+    ctx.inv = require('./inventory/inventoryManager')(bot)
+    ctx.equip = require('./inventory/equipmentManager')(bot, ctx.inv)
+    ctx.threats = require('./ai/threatDetection')(bot, ctx)
+    ctx.strategy = require('./ai/strategyManager')(bot, ctx)
+    ctx.mining = require('./survival/mining')(bot, ctx)
+    ctx.craft = require('./survival/crafting')(bot, ctx)
+    ctx.food = require('./survival/foodManagement')(bot, ctx)
+    ctx.shelter = require('./survival/shelter')(bot, ctx)
+    ctx.explore = require('./navigation/exploration')(bot, ctx.nav, cfg.features.loot)
+    ctx.gather = require('./survival/resourceGathering')(bot, ctx)
+    ctx.enchant = require('./progression/enchantments')(bot, ctx)
+    ctx.nether = require('./progression/netherProgression')(bot, ctx)
+    ctx.gear = require('./progression/gearProgression')(bot, ctx)
+    ctx.ranged = require('./combat/rangedCombat')(bot, ctx)
+    ctx.combat = require('./combat/combatEngine')(bot, ctx)
+    brain = require('./ai/decisionEngine')(bot, ctx)
+  })
+
+  // self defence: only target a player who swung right next to us as we got hurt
+  const swings = {}
+  let health = 20
+  bot.on('entitySwingArm', e => { if (e.type === 'player') swings[e.username] = Date.now() })
+  bot.on('health', () => { if (bot.health < health) stats.hurt(health - bot.health); health = bot.health })
+  bot.on('entityHurt', e => {
+    if (e !== bot.entity || !ctx.combat) return
+    const hit = Object.values(bot.players).find(p => p.entity && p.username !== bot.username &&
+      !ctx.threats.isFriend(p.username) && Date.now() - (swings[p.username] || 0) < 400 &&
+      ctx.threats.dist(p.entity) < 4)
+    if (hit) ctx.combat.engage(hit.entity, 'attacked me')
+  })
+
+  bot.on('chat', (user, msg) => {
+    if (user === bot.username || !brain) return
+    const cmd = msg.trim().toLowerCase()
+    const owner = cfg.owners.includes(user)
+    const entity = bot.players[user]?.entity
+    if (cmd === '!status') {
+      bot.chat(`hp ${Math.round(bot.health)} food ${bot.food} W${stats.stats.wins}/L${stats.stats.losses} pick ${ctx.inv.best('pickaxe')?.name || 'none'}`)
+    } else if (cmd === '!duel' && entity) {
+      bot.chat(`1v1 ${user}, gl`); ctx.combat.engage(entity, 'duel')
+    } else if (cmd === '!gg') {
+      if (ctx.combat.target?.username === user) { ctx.combat.end(); bot.chat('gg') }
+    } else if (/^(hi|hello|yo|hey)\b/.test(cmd)) {
+      setTimeout(() => bot.chat(`yo ${user}`), rand(1200, 3000))
+    } else if (owner && cmd === '!stop') {
+      bot.chat(brain.pause() ? 'ok chilling' : 'back to grinding')
+    } else if (owner && cmd === '!follow' && entity) {
+      brain.follow(entity)
+    } else if (owner && cmd === '!sethome' && entity) {
+      brain.setHome(entity.position); bot.chat('home set')
+    }
+  })
+
+  bot.on('kicked', reason => log('bot', 'kicked: ' + JSON.stringify(reason)))
+  bot.on('error', e => log('bot', 'error: ' + e.message))
+  bot.once('end', () => {
+    brain?.stop()
+    log('bot', `disconnected, retry in ${wait / 1000}s`)
+    setTimeout(start, wait)
+    wait = Math.min(wait * 2, 120000)
+  })
+}
+
+process.on('unhandledRejection', e => log('bot', 'unhandled: ' + e.message))
+start()

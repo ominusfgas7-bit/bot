@@ -1,0 +1,88 @@
+const { log, sleep } = require('../util')
+const stats = require('../memory/combatStatistics')
+const { remember } = require('../memory/stateManager')
+
+// the only module allowed to move the bot while a target exists
+module.exports = (bot, ctx) => {
+  let target = null, reason = null, style = 'tactical', lastSwing = 0, busy = false, lost = 0, blocking = false
+  const sword = require('./swordPvP')(bot, ctx)
+  const axe = require('./axePvP')(bot, ctx)
+  const mob = require('./mobCombat')(bot, ctx)
+  const mace = require('./macePvP')(bot, ctx)
+  const crystal = require('./crystalPvP')(bot, ctx)
+
+  ctx.cooldownReady = () => {
+    const name = bot.heldItem?.name || ''
+    const ms = name.endsWith('_axe') ? 1050 : name === 'mace' ? 1700 : name.endsWith('_sword') ? 625 : 300
+    return Date.now() - lastSwing >= ms + (ctx.cfg.difficulty === 'easy' ? 250 : ctx.cfg.difficulty === 'hard' ? 0 : 80)
+  }
+  ctx.swing = entity => { lastSwing = Date.now(); bot.attack(entity); stats.hit() }
+
+  function engage (entity, why) {
+    if (target === entity) return
+    target = entity; reason = why; lost = 0; lastSwing = Date.now()
+    ctx.interrupt()
+    log('combat', `engaging ${entity.username || entity.name} (${why})`)
+  }
+  function end () {
+    if (!target) return
+    target = null; blocking = false
+    bot.deactivateItem()
+    ctx.nav.stop()
+  }
+  async function tick () {
+    if (busy || !target || !bot.entity) return
+    if (!target.isValid) return end()
+    const d = ctx.threats.dist(target)
+    lost = d > 32 ? lost + 1 : 0
+    if (lost > 20) return end()
+    // mob behind a wall etc: give up and ignore it for a minute
+    if (target.type !== 'player' && Date.now() - lastSwing > 15000) { target.ignoreUntil = Date.now() + 60000; return end() }
+    busy = true
+    try {
+      if (ctx.threats.lowHealth()) {
+        ctx.nav.flee(target.position)
+        await ctx.equip.offhand()
+        await ctx.food.eat(true)
+        await sleep(1000)
+        if (bot.health < 6) await ctx.shelter.box()
+        return
+      }
+      if (target.type !== 'player') return await mob(target, d)
+
+      style = ctx.strategy.choose(target)
+      if (d > 8) {
+        if (ctx.ranged.canShoot() && d > 12) return await ctx.ranged.shoot(target)
+        return bot.pathfinder.setGoal(new ctx.nav.goals.GoalFollow(target, 2), true)
+      }
+      ctx.nav.stop()
+      await bot.lookAt(target.position.plus(target.velocity.scaled(2)).offset(0, 1.5, 0), true)
+      const shield = bot.inventory.slots[45]?.name === 'shield'
+      if (blocking) { bot.deactivateItem(); blocking = false }
+      if (crystal.can()) return await crystal.crystal(target)
+      if (crystal.canAnchor()) return await crystal.anchor(target)
+      if (mace.can() && d > 2) return await mace.smash(target)
+      // entity metadata flag 8 holds "using item / shield up" for living entities
+      const theyBlock = target.equipment?.[1]?.name === 'shield' && (target.metadata?.[8] & 1)
+      if (theyBlock && ctx.inv.best('axe')) return await axe(target, d)
+      await sword(target, d, style)
+      if (style === 'defensive' && shield && !ctx.cooldownReady() && d < 4) { bot.activateItem(true); blocking = true }
+    } catch (e) {
+      log('combat', e.message)
+    } finally { busy = false }
+  }
+
+  bot.on('physicsTick', tick)
+  bot.on('entityDead', e => {
+    if (e !== target) return
+    if (e.type === 'player') stats.result(true, style)
+    end()
+  })
+  bot.on('entityGone', e => { if (e === target) end() })
+  bot.on('death', () => {
+    if (target?.type === 'player') stats.result(false, style)
+    remember('dangers', bot.entity.position)
+    end()
+  })
+  return { engage, end, get target () { return target }, get reason () { return reason } }
+}

@@ -1,0 +1,9 @@
+{
+  "server": { "host": "localhost", "port": 25565, "username": "SoldanBot", "auth": "offline", "version": false },
+  "owners": [],
+  "friends": [],
+  "enemies": [],
+  "difficulty": "normal",
+  "features": { "crystal": false, "anchor": false, "mace": true, "nether": false, "enchant": true, "loot": false },
+  "logLevel": "info"
+}
