@@ -23,6 +23,8 @@ function start () {
   bot.loadPlugin(require('mineflayer-tool').plugin)
   bot.loadPlugin(require('mineflayer-collectblock').plugin)
 
+  require('./auth')(bot)
+
   bot.once('spawn', async () => {
     log('bot', `spawned on ${bot.version}`)
     wait = 10000
