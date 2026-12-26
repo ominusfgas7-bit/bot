@@ -7,6 +7,10 @@ module.exports = (bot, inv) => {
 
   async function armor () {
     for (const [type, [dest, slot]] of Object.entries(ARMOR)) {
+      // piglins leave the bot alone while it wears gold
+      const gold = type === 'boots' && bot.game.dimension === 'the_nether' && (inv.find('golden_boots') ||
+        (bot.inventory.slots[8]?.name === 'golden_boots' ? bot.inventory.slots[8] : null))
+      if (gold) { if (bot.inventory.slots[8]?.name !== 'golden_boots') await bot.equip(gold, dest); continue }
       const item = inv.best(type)
       const on = bot.inventory.slots[slot]
       if (item && (!on || tier(item.name) > tier(on.name))) await bot.equip(item, dest)

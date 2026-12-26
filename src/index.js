@@ -46,6 +46,8 @@ function start () {
     ctx.nether = require('./progression/netherProgression')(bot, ctx)
     ctx.base = require('./progression/homeBase')(bot, ctx)
     ctx.trial = require('./progression/trialChamber')(bot, ctx)
+    ctx.farm = require('./survival/farming')(bot, ctx)
+    require('./survival/clutch')(bot, ctx)
     ctx.gear = require('./progression/gearProgression')(bot, ctx)
     ctx.ranged = require('./combat/rangedCombat')(bot, ctx)
     ctx.combat = require('./combat/combatEngine')(bot, ctx)
@@ -101,5 +103,6 @@ function start () {
   })
 }
 
-process.on('unhandledRejection', e => log('bot', 'unhandled: ' + e.message))
+process.on('unhandledRejection', e => { log('bot', 'unhandled: ' + e.message); log.file('stack', e.stack) })
+process.on('uncaughtException', e => { log('bot', 'crash: ' + e.message); log.file('stack', e.stack); process.exit(1) })
 start()

@@ -20,6 +20,13 @@ With GrimAC, exempt the bot (server console): `lp user SoldanBot permission set 
 Create `data/ai.json`: `{ "key": "YOUR_API_KEY", "model": "provider/model" }` (OpenRouter by default).
 The bot then answers when someone says its name. The LLM only talks, it never controls the bot.
 
+## Logs
+Full detail (damage, pickups, server setbacks, errors, chat) goes to `logs/bot-YYYY-MM-DD.log`, kept 7 days.
+
+## Netherite, farm, water clutch
+Builds a portal (needs a diamond pickaxe), loots bastion chests for the template only if it walks into one,
+mines ancient debris and upgrades at a smithing table. Turn off with `features.netherite: false` or `features.farm: false`.
+
 ## Chat commands
 Anyone: `!status`, `!duel`, `!gg`. Owners: `!follow`, `!stop` (toggle), `!sethome`.
 
@@ -40,6 +47,6 @@ axe shield break, cobwebs, bow, mace, saved stats.
 Potions, building a Nether portal, finding structures from far away, XP farming,
 ender pearls, fireworks, elytra, dedicated Ender Dragon / Wither tactics,
 machine learning (it only records win/loss stats).
-Netherite needs you to hand it the upgrade template.
+It cannot search for a bastion from far away, so netherite may take a very long time.
 
 The bot digs blocks while pathing, so protect builds with a claim plugin.

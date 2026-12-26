@@ -1,5 +1,5 @@
 const { tier } = require('../util')
-const JUNK = ['rotten_flesh', 'poisonous_potato', 'spider_eye', 'diorite', 'andesite', 'granite', 'tuff', 'gravel', 'flint']
+const JUNK = ['rotten_flesh', 'poisonous_potato', 'spider_eye', 'diorite', 'andesite', 'granite', 'tuff', ]
 const VALUABLE = /^(diamond|emerald|ancient_debris|netherite_scrap|netherite_ingot|gold_ingot|raw_gold|enchanted_golden_apple)$/
 const BLOCKS = ['cobblestone', 'cobbled_deepslate', 'dirt', 'netherrack', 'stone']
 

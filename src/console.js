@@ -29,5 +29,14 @@ module.exports = (newBot, newCtx) => {
   // prints only when the task changes
   ctx.task = name => { if (ctx.current !== name) { ctx.current = name; log('task', name) } }
   bot.on('messagestr', (message, position) => { if (position !== 'game_info' && message.trim()) log('chat', message) })
-  bot.on('death', () => log('bot', 'died, respawning'))
+  const where = () => bot.entity ? String(bot.entity.position.floored()) : '?'
+  let health = 20
+  bot.on('death', () => log('bot', `died at ${where()}, respawning`))
+  bot.on('health', () => {
+    if (bot.health < health) log.file('damage', `-${(health - bot.health).toFixed(1)} hp now ${bot.health.toFixed(1)} at ${where()} task ${ctx.current}`)
+    health = bot.health
+  })
+  bot.on('playerCollect', (who, item) => { if (who === bot.entity) log.file('pickup', item.getDroppedItem?.()?.name || 'item') })
+  bot.on('forcedMove', () => log.file('move', `server moved bot to ${where()}`))
+  bot.on('kicked', reason => log.file('kick', JSON.stringify(reason)))
 }
