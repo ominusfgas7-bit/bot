@@ -9,6 +9,10 @@ Autonomous Mineflayer bot for the Soldan Runners SMP. Needs Node 22+.
 On Pterodactyl: use a Node.js egg (Node 22+), main file `src/index.js`.
 This repo is public: keep private server details in env vars.
 
+## Console
+Type text to chat, `/cmd` to run a command as the bot, `.status`, `.resetlogin`.
+Tasks, status (every 15s) and server chat are printed live.
+
 ## Chat commands
 Anyone: `!status`, `!duel`, `!gg`. Owners: `!follow`, `!stop` (toggle), `!sethome`.
 

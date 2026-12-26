@@ -24,7 +24,7 @@ module.exports = (bot, ctx) => {
     // any stranger in range: drop everything and sprint away (unless they already attacked)
     const stranger = ctx.cfg.avoidPlayers && !paused && !following && threats.strangers(ctx.cfg.avoidRadius)[0]
     if (stranger) {
-      if (!fleeing) { fleeing = true; ctx.interrupt(); combat.end() }
+      if (!fleeing) { fleeing = true; ctx.interrupt(); combat.end(); ctx.task('running from a player') }
       if (Date.now() - lastFlee > 1500) { lastFlee = Date.now(); ctx.nav.flee(stranger.position) }
       return
     }
@@ -38,7 +38,8 @@ module.exports = (bot, ctx) => {
     await equip.armor()
     await equip.offhand()
     if (bot.food < 18) await food.eat()
-    if (food.supply() < 4 && await food.hunt()) return
+    if (bot.health < 8) ctx.task('healing up')
+    if (food.supply() < 4 && await food.hunt()) return ctx.task('hunting for food')
     if (bot.health < 8) { await sleep(3000); return }
     if (await shelter.sleepInBed().catch(() => false)) return
     await inv.tidy()
@@ -48,6 +49,7 @@ module.exports = (bot, ctx) => {
     await ctx.gear()
   }
   async function goHome () {
+    ctx.task('going home to store loot')
     const { home, serverHome } = state
     if (serverHome && ctx.nav.distance(home) > 8) {
       ctx.nav.stop()

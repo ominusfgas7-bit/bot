@@ -1,0 +1,33 @@
+// console <-> game: typed lines go to chat, server chat and bot status show in the console
+const readline = require('readline')
+const { log } = require('./util')
+const { state, save } = require('./memory/stateManager')
+
+let bot = null, ctx = null
+
+readline.createInterface({ input: process.stdin }).on('line', line => {
+  const text = line.trim()
+  if (!text) return
+  if (!bot?.entity) return log('console', 'bot is not in the server right now')
+  if (text === '.status') return status()
+  if (text === '.resetlogin') { delete state.password; save(); return log('console', 'saved password deleted') }
+  bot.chat(text) // plain text = chat, /something = command run as the bot
+})
+
+function status () {
+  if (!bot?.entity || !ctx?.inv) return
+  const p = bot.entity.position.floored()
+  const target = ctx.combat?.target
+  const doing = target ? `fighting ${target.username || target.name}` : ctx.current || 'starting'
+  const bag = ctx.inv.items().map(i => `${i.name}x${i.count}`).join(', ') || 'empty'
+  log('status', `${doing} | hp ${Math.round(bot.health)} food ${bot.food} | at ${p.x} ${p.y} ${p.z} | ${bag}`)
+}
+setInterval(status, 15000)
+
+module.exports = (newBot, newCtx) => {
+  bot = newBot; ctx = newCtx
+  // prints only when the task changes
+  ctx.task = name => { if (ctx.current !== name) { ctx.current = name; log('task', name) } }
+  bot.on('messagestr', (message, position) => { if (position !== 'game_info' && message.trim()) log('chat', message) })
+  bot.on('death', () => log('bot', 'died, respawning'))
+}

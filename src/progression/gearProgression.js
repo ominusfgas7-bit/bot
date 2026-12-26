@@ -9,10 +9,12 @@ module.exports = (bot, ctx) => {
 
   // does exactly one next step, then returns so combat can interrupt
   return async function step () {
-    if (gather.woodStock() < 12) return gather.wood()
+    if (gather.woodStock() < 12) { ctx.task('chopping wood'); return gather.wood() }
+    ctx.task('crafting basic tools')
     if (inv.count(n => n.endsWith('_planks')) < 8 && inv.count(gather.isLog)) return gather.planks()
     if (inv.count('stick') < 4) return craft.craft('stick', false)
 
+    ctx.task('making stone tools')
     const pickTier = tier(inv.best('pickaxe')?.name)
     if (pickTier < 0) return craft.craft('wooden_pickaxe')
     if (pickTier < 2) return cobble() < 3 ? gather.stone() : craft.craft('stone_pickaxe')
@@ -20,6 +22,7 @@ module.exports = (bot, ctx) => {
     if (!inv.has('furnace') && !bot.findBlock({ matching: bot.registry.blocksByName.furnace.id, maxDistance: 24 })) {
       return inv.count('cobblestone') < 8 ? gather.stone() : craft.craft('furnace')
     }
+    ctx.task('looking for coal')
     if (inv.count(n => n === 'coal' || n === 'charcoal') < 4 && await gather.coal()) return
 
     for (const mat of ['iron', 'diamond']) {
@@ -30,12 +33,14 @@ module.exports = (bot, ctx) => {
       const want = GEAR.find(([slot]) => !ownsAt(slot, mat))
       if (!want) continue
       const [slot, need] = want
+      ctx.task(`getting ${mat} ${slot}`)
       if (inv.count(ingot) >= need) return craft.craft(`${mat}_${slot}`)
       if (mat === 'iron' && inv.count('raw_iron') >= need - inv.count(ingot)) return craft.smelt('raw_iron')
       if (!await mining.collect(n => n.endsWith(mat + '_ore'), 3)) await mining.stripMine(mat === 'iron' ? 16 : -54)
       return
     }
-    if (!ctx.hasHome()) return ctx.base()
+    if (!ctx.hasHome()) { ctx.task('digging an underground home'); return ctx.base() }
+    ctx.task('exploring')
     if (ctx.cfg.features.trial && await ctx.trial()) return
     if (await ctx.nether.step()) return
     if (ctx.cfg.features.enchant && await ctx.enchant()) return

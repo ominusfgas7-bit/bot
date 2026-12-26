@@ -24,6 +24,7 @@ function start () {
   bot.loadPlugin(require('mineflayer-collectblock').plugin)
 
   require('./auth')(bot)
+  require('./console')(bot, ctx)
 
   bot.once('spawn', async () => {
     log('bot', `spawned on ${bot.version}`)
