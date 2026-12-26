@@ -13,6 +13,13 @@ This repo is public: keep private server details in env vars.
 Type text to chat, `/cmd` to run a command as the bot, `.status`, `.resetlogin`.
 Tasks, status (every 15s) and server chat are printed live.
 
+## Anti-cheat
+With GrimAC, exempt the bot (server console): `lp user SoldanBot permission set grim.exempt true`
+
+## AI chat (optional)
+Create `data/ai.json`: `{ "key": "YOUR_API_KEY", "model": "provider/model" }` (OpenRouter by default).
+The bot then answers when someone says its name. The LLM only talks, it never controls the bot.
+
 ## Chat commands
 Anyone: `!status`, `!duel`, `!gg`. Owners: `!follow`, `!stop` (toggle), `!sethome`.
 

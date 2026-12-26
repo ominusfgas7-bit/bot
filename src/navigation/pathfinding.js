@@ -6,14 +6,17 @@ module.exports = bot => {
   const setup = () => {
     const m = new Movements(bot)
     m.canDig = true
-    m.allowSprinting = true
+    m.allowSprinting = false // sprint-jumping paths get pulled back by servers
     m.maxDropDown = 3
     m.allowParkour = false
     bot.pathfinder.setMovements(m)
+    bot.pathfinder.thinkTimeout = 10000
   }
-  const go = (pos, range = 1) => bot.pathfinder.goto(new goals.GoalNear(pos.x, pos.y, pos.z, range))
+  const calm = () => { if (bot.pathfinder.movements) bot.pathfinder.movements.allowSprinting = false }
+  const go = (pos, range = 1) => (calm(), bot.pathfinder.goto(new goals.GoalNear(pos.x, pos.y, pos.z, range)))
   const stop = () => { bot.pathfinder.setGoal(null); bot.clearControlStates() }
   const flee = from => {
+    bot.pathfinder.movements.allowSprinting = true // running away needs speed
     const p = bot.entity.position
     const away = p.minus(from)
     const dir = away.norm() ? away.normalize() : new Vec3(1, 0, 0)

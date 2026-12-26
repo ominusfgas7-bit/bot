@@ -23,6 +23,7 @@ function start () {
   bot.loadPlugin(require('mineflayer-tool').plugin)
   bot.loadPlugin(require('mineflayer-collectblock').plugin)
 
+  require('./fixes')(bot)
   require('./auth')(bot)
   require('./console')(bot, ctx)
 
@@ -49,6 +50,7 @@ function start () {
     ctx.ranged = require('./combat/rangedCombat')(bot, ctx)
     ctx.combat = require('./combat/combatEngine')(bot, ctx)
     brain = require('./ai/decisionEngine')(bot, ctx)
+    require('./aiChat')(bot, ctx)
   })
 
   // self defence: only target a player who swung right next to us as we got hurt
