@@ -12,6 +12,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   if (text === '.status') return status()
   if (text === '.resetlogin') { delete state.password; save(); return log('console', 'saved password deleted') }
   if (/^\.(mine|house|cancel)\b/.test(text)) return log('console', ctx.jobs?.request(text.slice(1)) || 'try .mine oak_log 10 or .house')
+  if (/^\/(rtp|home|spawn|tpa|tpaccept|warp|back)\b/.test(text)) ctx.hold?.(10000)
   bot.chat(text) // plain text = chat, /something = command run as the bot
 })
 

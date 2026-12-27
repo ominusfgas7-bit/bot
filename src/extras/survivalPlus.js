@@ -41,7 +41,7 @@ module.exports = (bot, ctx) => {
 
   // hurt at night with no bed: wall in and wait
   async function hideAtNight () {
-    if (bot.game.dimension !== 'overworld' || !shelter.isNight() || bot.health >= 12 || !inv.block()) return false
+    if (bot.game.dimension !== 'overworld' || !shelter.isNight() || bot.health >= 12 || !inv.block() || (bot.food < 18 && ctx.food.supply() === 0)) return false
     ctx.task('hiding for the night')
     await shelter.box()
     for (let i = 0; i < 30 && shelter.isNight() && !ctx.interrupted(); i++) {

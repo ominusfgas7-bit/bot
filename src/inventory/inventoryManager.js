@@ -16,10 +16,8 @@ module.exports = bot => {
 
   async function tidy () {
     for (const item of items()) {
-      const worse = /_(sword|pickaxe|axe|shovel)$/.test(item.name) &&
-        tier(best(item.name.split('_').pop())?.name) > tier(item.name)
       const excess = item.name === 'cobblestone' && count('cobblestone') > 192
-      if (JUNK.includes(item.name) || worse || excess) await bot.toss(item.type, null, item.count)
+      if (JUNK.includes(item.name) || excess) await bot.toss(item.type, null, item.count)
     }
   }
   // weapon slot 0, pickaxe 1, axe 2, food 7, blocks 8

@@ -2,7 +2,7 @@ const { sleep, rand, log } = require('../util')
 const { state, save, flat } = require('../memory/stateManager')
 
 module.exports = (bot, ctx) => {
-  let alive = true, paused = false, following = null, generation = 0, stepGen = 0, fleeing = false, lastFlee = 0
+  let alive = true, paused = false, following = null, generation = 0, stepGen = 0, fleeing = false, lastFlee = 0, holdUntil = 0, lastHungry = 0
 
   ctx.interrupted = () => stepGen !== generation
   ctx.interrupt = () => {
@@ -13,8 +13,9 @@ module.exports = (bot, ctx) => {
   }
 
   // priority 1: threats (checked 4x a second, interrupts anything below)
+  ctx.hold = ms => { holdUntil = Date.now() + ms; ctx.combat.end(); ctx.interrupt(); ctx.task('standing still for teleport') }
   function watch () {
-    if (!bot.entity || bot.isSleeping) return
+    if (!bot.entity || bot.isSleeping || Date.now() < holdUntil) return
     const { threats, combat } = ctx
     const creeper = threats.mobs(4).find(e => e.name === 'creeper')
     if (creeper && bot.health < 14) { ctx.interrupt(); combat.end(); return ctx.nav.flee(creeper.position) }
@@ -38,6 +39,11 @@ module.exports = (bot, ctx) => {
     await equip.armor()
     await equip.offhand()
     if (bot.food < 18) await food.eat()
+    if (bot.food <= 6 && food.supply() === 0 && Date.now() - lastHungry > 120000) {
+      lastHungry = Date.now()
+      log('food', 'starving and no food: throw me some bread')
+      bot.chat('im starving, anyone got food?')
+    }
     if (bot.health < 8) ctx.task('healing up')
     if (food.supply() < 4 && await food.hunt()) return ctx.task('hunting for food')
     if (bot.health < 8) { await sleep(3000); return }
@@ -69,10 +75,11 @@ module.exports = (bot, ctx) => {
   async function loop () {
     while (alive) {
       await sleep(rand(200, 600))
-      if (!bot.entity || paused || following || fleeing || ctx.combat.target || bot.isSleeping) continue
+      if (!bot.entity || paused || following || fleeing || Date.now() < holdUntil || ctx.combat.target || bot.isSleeping) continue
       stepGen = generation
       try { await step() } catch (e) {
         log.debug('ai', e.stack)
+        if (e.name === 'GoalChanged') continue
         if (!ctx.interrupted()) { log('ai', 'retry: ' + e.message); await sleep(1500) }
       }
     }
