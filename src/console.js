@@ -1,4 +1,6 @@
 // console <-> game: typed lines go to chat, server chat and bot status show in the console
+const fs = require('fs')
+const path = require('path')
 const readline = require('readline')
 const { log } = require('./util')
 const { state, save } = require('./memory/stateManager')
@@ -8,6 +10,14 @@ let bot = null, ctx = null
 readline.createInterface({ input: process.stdin }).on('line', line => {
   const text = line.trim()
   if (!text) return
+  // .ai <key> <model> saves the AI settings without editing files
+  if (text.startsWith('.ai ')) {
+    const [, key, model] = text.split(/\s+/)
+    if (!key || !model) return log('console', 'use: .ai <api-key> <model>')
+    fs.mkdirSync(path.join(__dirname, '../data'), { recursive: true })
+    fs.writeFileSync(path.join(__dirname, '../data/ai.json'), JSON.stringify({ key, model }))
+    return log('console', 'AI settings saved, restart the bot')
+  }
   if (!bot?.entity) return log('console', 'bot is not in the server right now')
   if (text === '.status') return status()
   if (text === '.resetlogin') { delete state.password; save(); return log('console', 'saved password deleted') }

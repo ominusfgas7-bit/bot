@@ -18,7 +18,8 @@ With GrimAC, exempt the bot (server console): `lp user SoldanBot permission set 
 
 ## AI chat (optional)
 Create `data/ai.json`: `{ "key": "YOUR_API_KEY", "model": "provider/model" }` (OpenRouter by default).
-The bot then answers when someone says its name. The LLM only talks, it never controls the bot.
+The bot then answers when someone says its name, and every 90s picks its next job from a fixed list.
+Console shortcut: `.ai <key> <model>`, then restart. Combat is never AI controlled.
 
 ## Logs
 Full detail (damage, pickups, server setbacks, errors, chat) goes to `logs/bot-YYYY-MM-DD.log`, kept 7 days.

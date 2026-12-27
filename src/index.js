@@ -57,6 +57,7 @@ function start () {
     ctx.human = require('./extras/human')(bot, ctx)
     ctx.plus = require('./extras/survivalPlus')(bot, ctx)
     require('./aiChat')(bot, ctx)
+    require('./extras/aiBrain')(bot, ctx)
   })
 
   // self defence: only target a player who swung right next to us as we got hurt

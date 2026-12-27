@@ -47,3 +47,4 @@ module.exports = (bot, ctx) => {
   log('ai', 'chat replies on')
 }
 module.exports.clean = clean
+module.exports.settings = settings
