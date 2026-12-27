@@ -30,8 +30,11 @@ module.exports = (bot, ctx) => {
       if (!falling) return
       bot.setControlState('sprint', false)
     }
+    if (falling) bot.setControlState('sprint', false) // p-crit: knocked into the air counts too
     ctx.swing(target)
     tapUntil = now + 120
+    bot.setControlState('back', true)        // s-tap: step out right after the hit
+    setTimeout(() => bot.setControlState('back', false), 100)
     // mix sprint knockback combos with crits so it is harder to read
     critNext = Math.random() < (style === 'aggressive' ? 0.2 : 0.5)
   }

@@ -69,7 +69,12 @@ function start () {
     const hit = Object.values(bot.players).find(p => p.entity && p.username !== bot.username &&
       !ctx.threats.isFriend(p.username) && Date.now() - (swings[p.username] || 0) < 400 &&
       ctx.threats.dist(p.entity) < 4)
-    if (!hit) return
+    if (!hit) {
+      // a mob: close ones first, otherwise whoever could have shot it
+      const near = ctx.threats.mobs(6)[0] || ctx.threats.mobs(24).find(m => /skeleton|stray|bogged|pillager|blaze|ghast|witch|drowned|breeze/.test(m.name))
+      if (near && ctx.combat.target?.type !== 'player') { near.ignoreUntil = 0; ctx.combat.engage(near, 'attacked me') }
+      return
+    }
     ctx.combat.engage(hit.entity, 'attacked me')
     // jump reset: jumping as the hit lands cuts knockback
     if (bot.entity.onGround) { bot.setControlState('jump', true); setTimeout(() => bot.setControlState('jump', false), 100) }

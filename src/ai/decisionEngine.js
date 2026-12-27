@@ -17,19 +17,9 @@ module.exports = (bot, ctx) => {
   function watch () {
     if (!bot.entity || bot.isSleeping || Date.now() < holdUntil) return
     const { threats, combat } = ctx
-    const creeper = threats.mobs(4).find(e => e.name === 'creeper')
-    if (creeper && bot.health < 14) { ctx.interrupt(); combat.end(); return ctx.nav.flee(creeper.position) }
     if (combat.target?.type === 'player') return
     const enemy = threats.enemies(16)[0]
     if (enemy && !paused) return combat.engage(enemy, 'enemy list')
-    // any stranger in range: drop everything and sprint away (unless they already attacked)
-    const stranger = ctx.cfg.avoidPlayers && !paused && !following && threats.strangers(ctx.cfg.avoidRadius)[0]
-    if (stranger) {
-      if (!fleeing) { fleeing = true; ctx.interrupt(); combat.end(); ctx.task('running from a player') }
-      if (Date.now() - lastFlee > 1500) { lastFlee = Date.now(); ctx.nav.flee(stranger.position) }
-      return
-    }
-    if (fleeing) { fleeing = false; ctx.nav.stop() }
     const mob = threats.mobs(8)[0]
     if (mob && (!combat.target || combat.reason === 'hunt')) combat.engage(mob, 'hostile')
   }

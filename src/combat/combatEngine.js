@@ -20,7 +20,23 @@ module.exports = (bot, ctx) => {
     const ms = name.endsWith('_axe') ? 1050 : name === 'mace' ? 1700 : name.endsWith('_spear') ? 1100 : name.endsWith('_sword') ? 625 : 300
     return Date.now() - lastSwing >= ms + (ctx.cfg.difficulty === 'easy' ? 250 : ctx.cfg.difficulty === 'hard' ? 0 : 80)
   }
-  ctx.swing = entity => { lastSwing = Date.now(); bot.attack(entity); stats.hit() }
+  const breachSlot = () => {
+    for (let i = 0; i < 9; i++) {
+      const item = bot.inventory.slots[36 + i]
+      if (item?.name === 'mace' && item.enchants?.some(e => e.name === 'breach')) return i
+    }
+    return -1
+  }
+  ctx.swing = entity => {
+    lastSwing = Date.now()
+    const back = bot.quickBarSlot
+    const mace = ctx.cfg.features.attributeSwap !== false && entity.type === 'player' &&
+      /_(sword|axe)$/.test(bot.heldItem?.name || '') ? breachSlot() : -1
+    if (mace >= 0) bot.setQuickBarSlot(mace) // same tick: swap, hit, swap back
+    bot.attack(entity)
+    if (mace >= 0) bot.setQuickBarSlot(back)
+    stats.hit()
+  }
 
   function engage (entity, why) {
     if (target === entity) return
@@ -52,15 +68,7 @@ module.exports = (bot, ctx) => {
         await ctx.food.eat(true)
         return bot.setControlState('back', false)
       }
-      if (ctx.threats.lowHealth()) {
-        if (target.type === 'player') await uhc.runningWeb(target)
-        ctx.nav.flee(target.position)
-        await ctx.equip.offhand()
-        await ctx.food.eat(true)
-        await sleep(1000)
-        if (bot.health < 6) await ctx.shelter.box()
-        return
-      }
+      if (ctx.threats.lowHealth()) await ctx.food.eat(true) // eat, then keep fighting
       if (target.type !== 'player') return await mob(target, d)
 
       style = ctx.strategy.choose(target)
@@ -74,6 +82,7 @@ module.exports = (bot, ctx) => {
       await bot.lookAt(target.position.plus(target.velocity.scaled(2)).offset(0, 1.5, 0), true)
       const shield = bot.inventory.slots[45]?.name === 'shield'
       if (blocking) { bot.deactivateItem(); blocking = false }
+      if (d <= 3 && bot.entity.velocity.y < -0.5 && ctx.inv.has('mace')) return await mace.strike(target)
       if (crystal.can()) return await crystal.crystal(target)
       if (crystal.canAnchor()) return await crystal.anchor(target)
       if (mace.can() && d > 2) return await mace.smash(target)

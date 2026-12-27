@@ -16,9 +16,21 @@ module.exports = (bot, ctx) => {
       ctx.swing(target)
       await bot.waitForTicks(1)
     }
-    await equip.hold('mace')
+    await holdMace()
     ctx.swing(target)
   }
+  // long fall: Density. Short fall: Breach
+  async function holdMace () {
+    const maces = inv.items().filter(i => i.name === 'mace')
+    const want = (bot.entity.fallDistance ?? fallen()) >= 9 ? 'density' : 'breach'
+    const pick = maces.find(m => m.enchants?.some(e => e.name === want)) || maces[0]
+    if (pick) await bot.equip(pick, 'hand')
+  }
+  let peak = 0
+  const fallen = () => Math.max(0, peak - bot.entity.position.y)
+  bot.on('physicsTick', () => {
+    peak = bot.entity.onGround ? bot.entity.position.y : Math.max(peak, bot.entity.position.y)
+  })
   async function fallAndHit (target, ticks) {
     for (let t = 0; t < ticks && target.isValid; t++) {
       await bot.lookAt(target.position.offset(0, 1.2, 0), true)
@@ -75,5 +87,5 @@ module.exports = (bot, ctx) => {
       bot.clearControlStates()
     }
   }
-  return { can, smash, canElytra, elytra }
+  return { can, smash, canElytra, elytra, strike }
 }

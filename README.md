@@ -42,7 +42,8 @@ mob fighting, sword PvP (spacing, w-tap, s-tap, crits, strafing, jump reset, gap
 axe shield break, cobwebs, bow, mace, saved stats.
 - Mace: wind charge smash, stun slam, elytra dive (experimental). UHC: lava and pick back up, water when burning, webs.
 - Spear (1.21.11): long range jab and sprint charge (experimental).
-- Runs from any non-friend player within `avoidRadius` (fights only if attacked, `!duel`, or listed enemy).
+- Breach swap (`features.attributeSwap`, a game bug some servers ban), auto mace smash when falling, p-crits, s-tap.
+- Never runs away: fights any mob or non-friend player that attacks it, eating mid fight.
 - After diamond gear: digs to y=-40, makes a room, runs `/sethome base` (needs a homes plugin).
 - Trial chambers within 48 blocks: fights spawners, opens vaults, crafts mace. Heavy cores are rare.
 
