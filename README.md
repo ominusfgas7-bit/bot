@@ -16,7 +16,10 @@ Tasks, status (every 15s) and server chat are printed live.
 ## Anti-cheat
 With GrimAC, exempt the bot (server console): `lp user SoldanBot permission set grim.exempt true`
 
-## AI chat (optional)
+## AI
+Without a key the built-in offline brain runs (rules, free): picks jobs, replies when its name is said.
+
+## LLM upgrade (optional)
 Create `data/ai.json`: `{ "key": "YOUR_API_KEY", "model": "provider/model" }` (OpenRouter by default).
 The bot then answers when someone says its name, and every 90s picks its next job from a fixed list.
 Console shortcut: `.ai <key> <model>`, then restart. Combat is never AI controlled.

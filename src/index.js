@@ -57,7 +57,10 @@ function start () {
     ctx.human = require('./extras/human')(bot, ctx)
     ctx.plus = require('./extras/survivalPlus')(bot, ctx)
     require('./aiChat')(bot, ctx)
-    require('./extras/aiBrain')(bot, ctx)
+    // with an API key: LLM. Without: the built-in offline brain
+    const ai = require('./aiChat').settings()
+    if (ai.key && ai.model) require('./extras/aiBrain')(bot, ctx)
+    else require('./extras/localBrain')(bot, ctx)
   })
 
   // self defence: only target a player who swung right next to us as we got hurt
