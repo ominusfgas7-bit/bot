@@ -14,7 +14,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   if (text.startsWith('.drive')) {
     const [, url, secret] = text.split(/\s+/)
     const drive = require('./ai/driveBackup')
-    if (url && secret) drive.setup(url, secret)
+    if (url && secret) log('console', `drive saved, ${drive.setup(url, secret)} total`)
     else if (url) return log('console', 'use: .drive <url> <secret>')
     return drive.upload().then(() => log('console', 'drive checked'))
   }

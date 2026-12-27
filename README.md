@@ -44,7 +44,9 @@ It only learns movement. Turn off with `features.neural: false`.
 
 ## Google Drive backup
 Put `tools/drive-script.gs` into script.google.com, set your own SECRET, deploy as a web app (access: Anyone),
-then in the bot console: `.drive <web-app-url> <secret>`. Fights and the model upload every 10 minutes.
+then in the bot console: `.drive <web-app-url> <secret>`. Fights, the model and what it learned upload every 10 minutes.
+Run `.drive` once per extra account: when one is full or fails, the next is used.
+It also learns which mining depth gives the most iron and diamonds.
 
 ## Chat commands
 Anyone: `!status`, `!duel`, `!gg`. Owners: `!follow`, `!stop` (toggle), `!sethome`.

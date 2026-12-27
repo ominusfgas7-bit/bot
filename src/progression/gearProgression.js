@@ -3,6 +3,7 @@ const GEAR = [['pickaxe', 3], ['sword', 2], ['chestplate', 8], ['leggings', 7], 
 
 module.exports = (bot, ctx) => {
   const { inv, craft, gather, mining, explore } = ctx
+  const depth = require('../ai/survivalLearn')(ctx)
   const cobble = () => inv.count(n => n === 'cobblestone' || n === 'cobbled_deepslate')
   const ownsAt = (slot, min) => inv.has(`netherite_${slot}`) || inv.has(`diamond_${slot}`) ||
     (min === 'iron' && inv.has(`iron_${slot}`))
@@ -36,7 +37,7 @@ module.exports = (bot, ctx) => {
       ctx.task(`getting ${mat} ${slot}`)
       if (inv.count(ingot) >= need) return craft.craft(`${mat}_${slot}`)
       if (mat === 'iron' && inv.count('raw_iron') >= need - inv.count(ingot)) return craft.smelt('raw_iron')
-      if (!await mining.collect(n => n.endsWith(mat + '_ore'), 3)) await mining.stripMine(mat === 'iron' ? 16 : -54)
+      if (!await mining.collect(n => n.endsWith(mat + '_ore'), 3)) await mining.stripMine(depth(mat))
       return
     }
     if (!ctx.hasHome()) { ctx.task('digging an underground home'); return ctx.base() }
