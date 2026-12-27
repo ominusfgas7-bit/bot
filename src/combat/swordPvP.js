@@ -18,6 +18,7 @@ module.exports = (bot, ctx) => {
     bot.setControlState('sprint', forward)
     bot.setControlState('back', !ready && d < (style === 'defensive' ? SPACE : SPACE - 0.4)) // s-tap spacing
     bot.setControlState('jump', forward && d > 7)
+    ctx.moveModel?.(target, d) // the learned model can override the movement above
 
     if (!ready || d > REACH) return
     if (critNext && bot.entity.onGround) {   // jump now, hit on the way down
@@ -31,6 +32,7 @@ module.exports = (bot, ctx) => {
       bot.setControlState('sprint', false)
     }
     if (falling) bot.setControlState('sprint', false) // p-crit: knocked into the air counts too
+    ctx.noteSwing?.()
     ctx.swing(target)
     tapUntil = now + 120
     bot.setControlState('back', true)        // s-tap: step out right after the hit

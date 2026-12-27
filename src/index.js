@@ -52,6 +52,7 @@ function start () {
     ctx.gear = require('./progression/gearProgression')(bot, ctx)
     ctx.ranged = require('./combat/rangedCombat')(bot, ctx)
     ctx.combat = require('./combat/combatEngine')(bot, ctx)
+    require('./ai/fightNet')(bot, ctx)
     brain = require('./ai/decisionEngine')(bot, ctx)
     ctx.jobs = require('./extras/jobs')(bot, ctx)
     ctx.human = require('./extras/human')(bot, ctx)

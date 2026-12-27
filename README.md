@@ -37,6 +37,15 @@ With AI chat on, owners can also just ask ("SoldanBot get me 10 oak logs").
 Also: escapes lava and fire, places torches underground, walls itself in when hurt at night,
 hunts blazes and endermen once in diamond armour.
 
+## Self training
+Sword fights against players are recorded to `data/fights.jsonl`. After 2000 recorded moves the bot
+trains a small neural net on this server (`data/model.json`) and retrains as new fights come in.
+It only learns movement. Turn off with `features.neural: false`.
+
+## Google Drive backup
+Put `tools/drive-script.gs` into script.google.com, set your own SECRET, deploy as a web app (access: Anyone),
+then in the bot console: `.drive <web-app-url> <secret>`. Fights and the model upload every 10 minutes.
+
 ## Chat commands
 Anyone: `!status`, `!duel`, `!gg`. Owners: `!follow`, `!stop` (toggle), `!sethome`.
 

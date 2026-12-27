@@ -10,6 +10,14 @@ let bot = null, ctx = null
 readline.createInterface({ input: process.stdin }).on('line', line => {
   const text = line.trim()
   if (!text) return
+  // .drive <web app url> <secret> turns on Google Drive backup
+  if (text.startsWith('.drive')) {
+    const [, url, secret] = text.split(/\s+/)
+    const drive = require('./ai/driveBackup')
+    if (url && secret) drive.setup(url, secret)
+    else if (url) return log('console', 'use: .drive <url> <secret>')
+    return drive.upload().then(() => log('console', 'drive checked'))
+  }
   // .ai <key> <model> saves the AI settings without editing files
   if (text.startsWith('.ai ')) {
     const [, key, model] = text.split(/\s+/)
