@@ -54,6 +54,7 @@ function start () {
     ctx.combat = require('./combat/combatEngine')(bot, ctx)
     brain = require('./ai/decisionEngine')(bot, ctx)
     ctx.jobs = require('./extras/jobs')(bot, ctx)
+    ctx.human = require('./extras/human')(bot, ctx)
     ctx.plus = require('./extras/survivalPlus')(bot, ctx)
     require('./aiChat')(bot, ctx)
   })
