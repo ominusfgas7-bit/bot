@@ -6,7 +6,11 @@ module.exports = (bot, ctx) => {
     const log = inv.items().find(i => isLog(i.name))
     if (log) await craft.craft(log.name.replace(/_(log|stem)$/, '_planks'), false)
   }
+  // deep in a mine with no trees close by: stairs up first
+  const underground = () => bot.game.dimension === 'overworld' && bot.entity.position.y < 60 &&
+    !bot.findBlock({ matching: b => !!b && isLog(b.name), maxDistance: 8 })
   async function wood () {
+    if (underground()) return mining.stripMine(64)
     if (!await mining.collect(isLog, 4)) await explore.wander()
   }
   async function stone () {

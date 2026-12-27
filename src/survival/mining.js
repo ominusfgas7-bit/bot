@@ -50,9 +50,10 @@ module.exports = (bot, ctx) => {
   // one step of a safe staircase / branch tunnel toward targetY
   async function stripMine (targetY) {
     const feet = bot.entity.position.floored()
-    const down = feet.y > targetY ? -1 : 0
+    const down = Math.sign(targetY - feet.y)
     const next = feet.plus(dir).offset(0, down, 0)
     const cells = [next.offset(0, 2, 0), next.offset(0, 1, 0), next]
+    if (down === 1) cells.unshift(feet.offset(0, 2, 0))
     const floor = bot.blockAt(next.offset(0, -1, 0))
     const unsafe = [...cells, ...cells.map(c => c.plus(dir)), next.offset(0, 3, 0)].some(danger) ||
       !floor || floor.boundingBox !== 'block'

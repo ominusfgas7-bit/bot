@@ -9,7 +9,7 @@ module.exports = (bot, ctx) => {
 
   // does exactly one next step, then returns so combat can interrupt
   return async function step () {
-    if (gather.woodStock() < 12) { ctx.task('chopping wood'); return gather.wood() }
+    if (gather.woodStock() < 6) { ctx.task('chopping wood'); return gather.wood() }
     ctx.task('crafting basic tools')
     if (inv.count(n => n.endsWith('_planks')) < 8 && inv.count(gather.isLog)) return gather.planks()
     if (inv.count('stick') < 4) return craft.craft('stick', false)

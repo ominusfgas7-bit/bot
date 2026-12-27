@@ -9,6 +9,7 @@ module.exports = bot => {
     m.allowSprinting = false // sprint-jumping paths get pulled back by servers
     m.maxDropDown = 3
     m.allowParkour = false
+    m.allow1by1towers = false
     bot.pathfinder.setMovements(m)
     bot.pathfinder.thinkTimeout = 10000
   }
