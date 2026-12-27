@@ -48,6 +48,11 @@ then in the bot console: `.drive <web-app-url> <secret>`. Fights, the model and 
 Run `.drive` once per extra account: when one is full or fails, the next is used.
 It also learns which mining depth gives the most iron and diamonds.
 
+## Google sign in (instead of the script)
+In console.cloud.google.com: enable the Drive API, set up the consent screen and publish it "In production",
+create an OAuth client of type "TVs and Limited Input devices". Then in the bot console:
+`.googleclient <id> <secret>` once, and `.login` for each account.
+
 ## Chat commands
 Anyone: `!status`, `!duel`, `!gg`. Owners: `!follow`, `!stop` (toggle), `!sethome`.
 

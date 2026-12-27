@@ -2,6 +2,7 @@
 const fs = require('fs')
 const path = require('path')
 const { log } = require('../util')
+const google = require('./googleLogin')
 
 const DIR = path.join(__dirname, '../../data')
 const CONFIG = path.join(DIR, 'drive.json')
@@ -14,7 +15,9 @@ const read = file => { try { return fs.readFileSync(file, 'utf8') } catch { retu
 // a list of drives, used in order
 function drives () { try { return [].concat(JSON.parse(read(CONFIG))) } catch { return [] } }
 
-async function send ({ url, secret }, name, content) {
+async function send (account, name, content) {
+  if (account.refresh_token) return google.send(account, name, content)
+  const { url, secret } = account
   const res = await fetch(url, { method: 'POST', body: JSON.stringify({ secret, name, content }), signal: AbortSignal.timeout(30000) })
   const text = await res.text()
   if (!res.ok || text.trim() !== 'ok') throw new Error(`Drive said: ${res.status} ${text.slice(0, 80)}`)
@@ -55,6 +58,12 @@ function setup (url, secret) {
   fs.writeFileSync(CONFIG, JSON.stringify(list))
   return list.length
 }
+function addAccount (account) {
+  fs.mkdirSync(DIR, { recursive: true })
+  const list = drives().concat(account)
+  fs.writeFileSync(CONFIG, JSON.stringify(list))
+  return list.length
+}
 const queue = line => fs.appendFile(OUTBOX, line, () => {})
 setInterval(upload, 600000).unref()
-module.exports = { upload, setup, queue }
+module.exports = { upload, setup, queue, addAccount }

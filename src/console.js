@@ -10,6 +10,20 @@ let bot = null, ctx = null
 readline.createInterface({ input: process.stdin }).on('line', line => {
   const text = line.trim()
   if (!text) return
+  if (text.startsWith('.googleclient ')) {
+    const [, id, secret] = text.split(/\s+/)
+    if (!secret) return log('console', 'use: .googleclient <client-id> <client-secret>')
+    require('./ai/googleLogin').setClient(id, secret)
+    return log('console', 'saved, now type .login')
+  }
+  if (text === '.login') {
+    const drive = require('./ai/driveBackup')
+    return require('./ai/googleLogin').login().then(account => {
+      if (!account) return
+      log('drive', `signed in, ${drive.addAccount(account)} drive(s)`)
+      return drive.upload()
+    }).catch(e => log('drive', 'login failed: ' + e.message))
+  }
   // .drive <web app url> <secret> turns on Google Drive backup
   if (text.startsWith('.drive')) {
     const [, url, secret] = text.split(/\s+/)
