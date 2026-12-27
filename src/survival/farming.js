@@ -18,7 +18,26 @@ module.exports = (bot, ctx) => {
     await nav.go(pos, 2)
     await bot.placeBlock(bot.blockAt(pos), UP).catch(() => {})
   }
+  async function sugarcane () {
+    const tall = around(['sugar_cane'], p => bot.blockAt(p.offset(0, -1, 0))?.name === 'sugar_cane' &&
+      bot.blockAt(p.offset(0, -2, 0))?.name !== 'sugar_cane').slice(0, 12)
+    for (const p of tall) {
+      if (ctx.interrupted()) return
+      await nav.go(p, 2)
+      await bot.dig(bot.blockAt(p))
+      await sleep(400)
+      await nav.go(p, 1).catch(() => {})
+    }
+    const beside = p => [[1,0],[-1,0],[0,1],[0,-1]].some(([x, z]) => bot.blockAt(p.offset(x, 0, z))?.name === 'water')
+    const spots = around(['dirt', 'grass_block', 'sand'], p => above(p)?.name === 'air' && beside(p)).slice(0, inv.count('sugar_cane'))
+    for (const p of spots) {
+      if (ctx.interrupted() || !await equip.hold('sugar_cane')) return
+      await nav.go(p, 2)
+      await bot.placeBlock(bot.blockAt(p), UP).catch(() => {})
+    }
+  }
   async function work () {
+    await sugarcane()
     const ripe = around(['wheat'], p => bot.blockAt(p).getProperties().age >= 7).slice(0, 8)
     for (const p of ripe) {
       if (ctx.interrupted()) return

@@ -53,6 +53,10 @@ In console.cloud.google.com: enable the Drive API, set up the consent screen and
 create an OAuth client of type "TVs and Limited Input devices". Then in the bot console:
 `.googleclient <id> <secret>` once, and `.login` for each account.
 
+## Startup check
+The bot stays offline until a Google Drive works, and prints the Google sign in link in the console.
+Turn off with `features.requireDrive: false`. It also keeps a sugarcane farm next to water.
+
 ## Chat commands
 Anyone: `!status`, `!duel`, `!gg`. Owners: `!follow`, `!stop` (toggle), `!sethome`.
 

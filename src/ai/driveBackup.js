@@ -64,6 +64,12 @@ function addAccount (account) {
   fs.writeFileSync(CONFIG, JSON.stringify(list))
   return list.length
 }
+// true if at least one Drive accepts a write
+async function check () {
+  const list = drives()
+  if (!list.length) return false
+  try { await post(list, 'ping.txt', new Date().toISOString()); return true } catch { return false }
+}
 const queue = line => fs.appendFile(OUTBOX, line, () => {})
 setInterval(upload, 600000).unref()
-module.exports = { upload, setup, queue, addAccount }
+module.exports = { upload, setup, queue, addAccount, check }

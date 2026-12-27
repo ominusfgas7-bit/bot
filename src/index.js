@@ -121,4 +121,19 @@ function start () {
 
 process.on('unhandledRejection', e => { log('bot', 'unhandled: ' + e.message); log.file('stack', e.stack) })
 process.on('uncaughtException', e => { log('bot', 'crash: ' + e.message); log.file('stack', e.stack); process.exit(1) })
-start()
+// the bot only joins once a Google Drive works (turn off with features.requireDrive: false)
+async function gate () {
+  if (cfg.features.requireDrive === false) return start()
+  require('./console') // so .login and .googleclient work before joining
+  const drive = require('./ai/driveBackup')
+  const google = require('./ai/googleLogin')
+  while (!await drive.check()) {
+    log('drive', 'no working Google Drive, bot stays offline')
+    const account = await google.login().catch(e => { log('drive', 'login failed: ' + e.message); return null })
+    if (account) drive.addAccount(account)
+    else await new Promise(resolve => setTimeout(resolve, 30000))
+  }
+  log('drive', 'Google Drive ok, joining')
+  start()
+}
+gate()
