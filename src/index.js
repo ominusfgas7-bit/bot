@@ -24,6 +24,7 @@ function start () {
   bot.loadPlugin(require('mineflayer-collectblock').plugin)
 
   require('./fixes')(bot)
+  require('./inputPacket')(bot)
   require('./auth')(bot)
   require('./console')(bot, ctx)
 
@@ -52,6 +53,8 @@ function start () {
     ctx.ranged = require('./combat/rangedCombat')(bot, ctx)
     ctx.combat = require('./combat/combatEngine')(bot, ctx)
     brain = require('./ai/decisionEngine')(bot, ctx)
+    ctx.jobs = require('./extras/jobs')(bot, ctx)
+    ctx.plus = require('./extras/survivalPlus')(bot, ctx)
     require('./aiChat')(bot, ctx)
   })
 
@@ -86,6 +89,8 @@ function start () {
       setTimeout(() => bot.chat(`yo ${user}`), rand(1200, 3000))
     } else if (owner && cmd === '!stop') {
       bot.chat(brain.pause() ? 'ok chilling' : 'back to grinding')
+    } else if (owner && /^!(mine|house|cancel)\b/.test(cmd)) {
+      bot.chat(ctx.jobs.request(cmd.slice(1)) || 'try !mine oak_log 10 or !house')
     } else if (owner && cmd === '!follow' && entity) {
       brain.follow(entity)
     } else if (owner && cmd === '!sethome' && entity) {

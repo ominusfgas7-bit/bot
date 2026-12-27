@@ -20,7 +20,8 @@ module.exports = (bot, ctx) => {
     } finally { eating = false }
   }
   async function hunt () {
-    const prey = bot.nearestEntity(e => ANIMALS.includes(e.name) && e.position.distanceTo(bot.entity.position) < 32)
+    const prey = bot.nearestEntity(e => ANIMALS.includes(e.name) && !(e.ignoreUntil > Date.now()) &&
+      e.position.distanceTo(bot.entity.position) < 32)
     if (!prey) return false
     ctx.combat.engage(prey, 'hunt')
     return true

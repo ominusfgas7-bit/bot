@@ -27,6 +27,12 @@ Full detail (damage, pickups, server setbacks, errors, chat) goes to `logs/bot-Y
 Builds a portal (needs a diamond pickaxe), loots bastion chests for the template only if it walks into one,
 mines ancient debris and upgrades at a smithing table. Turn off with `features.netherite: false` or `features.farm: false`.
 
+## Jobs
+Owners in chat: `!mine <block> [count]`, `!house`, `!cancel`. In the console use `.` instead of `!`.
+With AI chat on, owners can also just ask ("SoldanBot get me 10 oak logs").
+Also: escapes lava and fire, places torches underground, walls itself in when hurt at night,
+hunts blazes and endermen once in diamond armour.
+
 ## Chat commands
 Anyone: `!status`, `!duel`, `!gg`. Owners: `!follow`, `!stop` (toggle), `!sethome`.
 

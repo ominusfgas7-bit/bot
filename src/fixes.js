@@ -25,11 +25,14 @@ module.exports = bot => {
   }
 
   // 3. tell the console when the server keeps pulling the bot back (usually anti-cheat)
-  let pulls = 0
+  let pulls = 0, badWindows = 0
   bot.on('forcedMove', () => { pulls++ })
   const report = setInterval(() => {
-    if (pulls >= 5) log('warn', `server pulled the bot back ${pulls} times in 10s (anti-cheat?)`)
+    if (pulls >= 5) log('warn', `server pulled the bot back ${pulls} times in 10s (anti-cheat?) at ${bot.entity?.position.floored()}`)
+    badWindows = pulls >= 30 ? badWindows + 1 : 0
     pulls = 0
+    if (badWindows === 1) { bot.pathfinder?.setGoal(null); bot.clearControlStates() }
+    if (badWindows >= 3) { badWindows = 0; log('warn', 'stuck in a pullback loop, reconnecting'); bot.quit() }
   }, 10000)
 
   // 4. walking but not getting anywhere: hop sideways and let the task replan

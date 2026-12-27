@@ -46,6 +46,8 @@ module.exports = (bot, ctx) => {
     await inv.hotbar()
     const valuables = inv.items().filter(i => inv.VALUABLE.test(i.name)).reduce((n, i) => n + i.count, 0)
     if (state.home && valuables > 24) return goHome()
+    if (await ctx.plus?.step()) return
+    if (await ctx.jobs?.step()) return
     if (await ctx.farm.step()) return
     await ctx.gear()
   }

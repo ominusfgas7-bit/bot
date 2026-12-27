@@ -11,6 +11,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   if (!bot?.entity) return log('console', 'bot is not in the server right now')
   if (text === '.status') return status()
   if (text === '.resetlogin') { delete state.password; save(); return log('console', 'saved password deleted') }
+  if (/^\.(mine|house|cancel)\b/.test(text)) return log('console', ctx.jobs?.request(text.slice(1)) || 'try .mine oak_log 10 or .house')
   bot.chat(text) // plain text = chat, /something = command run as the bot
 })
 
@@ -37,6 +38,5 @@ module.exports = (newBot, newCtx) => {
     health = bot.health
   })
   bot.on('playerCollect', (who, item) => { if (who === bot.entity) log.file('pickup', item.getDroppedItem?.()?.name || 'item') })
-  bot.on('forcedMove', () => log.file('move', `server moved bot to ${where()}`))
   bot.on('kicked', reason => log.file('kick', JSON.stringify(reason)))
 }

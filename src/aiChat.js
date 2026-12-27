@@ -32,12 +32,15 @@ module.exports = (bot, ctx) => {
         body: JSON.stringify({
           model,
           max_tokens: 80,
-          messages: [{ role: 'system', content: `You are ${bot.username}, a bot player on a Minecraft SMP. Reply casually in one short line. Right now you are ${ctx.current || 'just joining'}. Never claim to be human.` }, ...history.slice(-8)]
+          messages: [{ role: 'system', content: `${ctx.cfg.owners.includes(user) ? 'If this player asks you to do a job, answer with only one of: JOB mine <block_id> <count> | JOB house | JOB cancel. Otherwise: ' : ''}You are ${bot.username}, a bot player on a Minecraft SMP. Reply casually in one short line. Right now you are ${ctx.current || 'just joining'}. Never claim to be human.` }, ...history.slice(-8)]
         }),
         signal: AbortSignal.timeout(15000)
       })
       if (!res.ok) return log('ai', `chat API error ${res.status}`)
-      const reply = clean((await res.json()).choices?.[0]?.message?.content || '')
+      let reply = clean((await res.json()).choices?.[0]?.message?.content || '')
+      // the model can only pick from the fixed job list, and only for owners
+      const job = reply.match(/^JOB (.+)$/)
+      if (job) reply = (ctx.cfg.owners.includes(user) && ctx.jobs?.request(job[1])) || 'cant do that one'
       if (reply) { bot.chat(reply); history.push({ role: 'assistant', content: reply }) }
     } catch (e) { log('ai', 'chat failed: ' + e.message) }
   })
