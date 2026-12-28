@@ -10,6 +10,7 @@ module.exports = bot => {
     m.maxDropDown = 3
     m.allowParkour = false
     m.allow1by1towers = false
+    m.liquidCost = 25
     bot.pathfinder.setMovements(m)
     bot.pathfinder.thinkTimeout = 10000
   }
