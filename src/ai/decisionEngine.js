@@ -13,7 +13,8 @@ module.exports = (bot, ctx) => {
   }
 
   // priority 1: threats (checked 4x a second, interrupts anything below)
-  ctx.hold = ms => { holdUntil = Date.now() + ms; ctx.combat.end(); ctx.interrupt(); ctx.task('standing still for teleport') }
+  ctx.hold = ms => { holdUntil = bot.holdUntil = Date.now() + ms; bot.clearControlStates(); ctx.combat.end(); ctx.interrupt(); ctx.task('standing still for teleport') }
+  bot.escape = () => { ctx.hold(12000); bot.chat(ctx.cfg.escapeCommand || '/rtp') }
   function watch () {
     if (!bot.entity || bot.isSleeping || ctx.manual || Date.now() < holdUntil) return
     const { threats, combat } = ctx
