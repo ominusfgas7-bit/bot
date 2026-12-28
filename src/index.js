@@ -25,6 +25,7 @@ function start () {
 
   require('./fixes')(bot)
   require('./inputPacket')(bot)
+  require('./vanillaMovement')(bot)
   require('./auth')(bot)
   require('./console')(bot, ctx)
 
