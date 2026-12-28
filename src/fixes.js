@@ -27,14 +27,20 @@ module.exports = bot => {
   // 3. tell the console when the server keeps pulling the bot back (usually anti-cheat)
   let pulls = 0, badWindows = 0, lastSpot = null, escapedFrom = null
   const held = () => Date.now() < (bot.holdUntil || 0) // waiting for a teleport: don't move at all
-  bot.on('forcedMove', () => { pulls++ })
+  let before = null, moved = ''
+  const xyz = p => `${p.x.toFixed(2)} ${p.y.toFixed(2)} ${p.z.toFixed(2)}`
+  bot._client?.prependListener('position', () => { before = bot.entity?.position?.clone() })
+  bot.on('forcedMove', () => {
+    pulls++
+    if (before) moved = `, bot was at ${xyz(before)} and server put it at ${xyz(bot.entity.position)}`
+  })
   const feet = () => {
     const p = bot.entity?.position
     if (!p) return '?'
     return `${bot.blockAt(p)?.name} on ${bot.blockAt(p.offset(0, -1, 0))?.name}${bot.entity.isInWater ? ' (in water)' : ''}`
   }
   const report = setInterval(() => {
-    if (pulls >= 5) log('warn', `server pulled the bot back ${pulls} times in 10s (anti-cheat?) at ${bot.entity?.position.floored()} standing in ${feet()}`)
+    if (pulls >= 5) log('warn', `server pulled the bot back ${pulls} times in 10s (anti-cheat?) at ${bot.entity?.position.floored()} standing in ${feet()}${moved}`)
     const here = bot.entity?.position.clone()
     badWindows = pulls >= 30 && lastSpot && here && here.distanceTo(lastSpot) < 1.5 ? badWindows + 1 : 0
     lastSpot = here

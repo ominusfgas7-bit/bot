@@ -86,3 +86,6 @@ machine learning (it only records win/loss stats).
 It cannot search for a bastion from far away, so netherite may take a very long time.
 
 The bot digs blocks while pathing, so protect builds with a claim plugin.
+
+## PvP practice
+Type `.practice pvp` in the bot console (or `.practice pvp 16` for a bigger radius). The bot stops its chores and attacks any player who comes close. `.practice off` goes back to normal.

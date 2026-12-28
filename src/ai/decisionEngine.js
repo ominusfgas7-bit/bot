@@ -18,6 +18,15 @@ module.exports = (bot, ctx) => {
   function watch () {
     if (!bot.entity || bot.isSleeping || ctx.manual || Date.now() < holdUntil) return
     const { threats, combat } = ctx
+    if (ctx.practice) { // practice mode: attack any player who comes close
+      if (combat.target?.type === 'player') {
+        if (threats.dist(combat.target) > ctx.practice + 6) combat.end()
+        return
+      }
+      const prey = threats.strangers(ctx.practice)
+        .find(e => ![1, 3].includes(bot.players[e.username]?.gamemode)) // creative and spectator cannot be hit
+      if (prey) return combat.engage(prey, 'practice')
+    }
     if (combat.target?.type === 'player') return
     const enemy = threats.enemies(16)[0]
     if (enemy && !paused) return combat.engage(enemy, 'enemy list')
@@ -69,6 +78,14 @@ module.exports = (bot, ctx) => {
     while (alive) {
       await sleep(rand(200, 600))
       if (!bot.entity || ctx.manual || paused || following || fleeing || Date.now() < holdUntil || ctx.combat.target || bot.isSleeping) continue
+      if (ctx.practice) { // no chores: just stay geared and fed, and wait
+        try {
+          await ctx.equip.armor(); await ctx.equip.offhand(); await ctx.equip.weapon()
+          if (bot.food < 18) await ctx.food.eat()
+          ctx.task('pvp practice, waiting for a player')
+        } catch (e) { log.debug('ai', e.stack) }
+        continue
+      }
       stepGen = generation
       try { await step() } catch (e) {
         log.debug('ai', e.stack)

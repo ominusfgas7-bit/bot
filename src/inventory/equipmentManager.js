@@ -29,6 +29,6 @@ module.exports = (bot, inv) => {
     await bot.equip(item, 'hand')
     return true
   }
-  const weapon = () => hold((inv.best('sword') || inv.best('axe'))?.name)
+  const weapon = () => hold(['sword', 'axe', 'mace', 'spear', 'pickaxe'].map(t => inv.best(t)).find(Boolean)?.name)
   return { armor, offhand, hold, weapon, lowDurability }
 }

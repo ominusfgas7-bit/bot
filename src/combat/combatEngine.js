@@ -49,6 +49,7 @@ module.exports = (bot, ctx) => {
     target = null; blocking = false
     bot.deactivateItem()
     ctx.nav.stop()
+    bot.clearControlStates() // or it keeps walking or jumping after the fight
   }
   async function tick () {
     if (busy || !target || !bot.entity) return

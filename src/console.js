@@ -6,6 +6,7 @@ const { log } = require('./util')
 const { state, save } = require('./memory/stateManager')
 
 let bot = null, ctx = null
+let practice = 0 // pvp practice radius, 0 = off. Survives reconnects, not restarts
 
 readline.createInterface({ input: process.stdin }).on('line', line => {
   const text = line.trim()
@@ -47,6 +48,13 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     return log('console', 'AI settings saved, restart the bot')
   }
   if (!bot?.entity) return log('console', 'bot is not in the server right now')
+  if (text.startsWith('.practice')) {
+    const [, mode, radius] = text.split(/\s+/)
+    if (mode !== 'pvp' && mode !== 'off') return log('console', 'use: .practice pvp [radius]  or  .practice off')
+    practice = ctx.practice = mode === 'pvp' ? Math.min(Math.max(Number(radius) || 8, 3), 32) : 0
+    ctx.combat.end(); ctx.interrupt(); bot.clearControlStates()
+    return log('console', practice ? `pvp practice on: attacking any player within ${practice} blocks` : 'practice off, back to normal')
+  }
   if (text === '.status') return status()
   if (text === '.resetlogin') { delete state.password; save(); return log('console', 'saved password deleted') }
   if (/^\.(mine|house|cancel)\b/.test(text)) return log('console', ctx.jobs?.request(text.slice(1)) || 'try .mine oak_log 10 or .house')
@@ -66,6 +74,7 @@ setInterval(status, 15000)
 
 module.exports = (newBot, newCtx) => {
   bot = newBot; ctx = newCtx
+  ctx.practice = practice
   // prints only when the task changes
   ctx.task = name => { if (ctx.current !== name) { ctx.current = name; log('task', name) } }
   bot.on('messagestr', (message, position) => { if (position !== 'game_info' && message.trim()) log('chat', message) })
