@@ -55,7 +55,7 @@ module.exports = (bot, ctx) => {
     if (busy || !target || !bot.entity) return
     if (!target.isValid) return end()
     const d = ctx.threats.dist(target)
-    lost = d > 32 ? lost + 1 : 0
+    lost = d > Math.max(32, (ctx.practice || 0) + 6) ? lost + 1 : 0 // practice chases further
     if (lost > 20) return end()
     // mob behind a wall etc: give up and ignore it for a minute
     if (target.type !== 'player' && Date.now() - lastSwing > 15000) { target.ignoreUntil = Date.now() + 60000; return end() }

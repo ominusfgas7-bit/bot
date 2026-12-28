@@ -88,4 +88,4 @@ It cannot search for a bastion from far away, so netherite may take a very long 
 The bot digs blocks while pathing, so protect builds with a claim plugin.
 
 ## PvP practice
-Type `.practice pvp` in the bot console (or `.practice pvp 16` for a bigger radius). The bot stops its chores and attacks any player who comes close. `.practice off` goes back to normal.
+Type `.practice pvp` in the bot console (or `.practice pvp 30` for a different radius; the default is 100). The bot stops its chores and attacks any player who comes close. `.practice off` goes back to normal.

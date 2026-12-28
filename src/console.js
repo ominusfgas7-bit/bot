@@ -51,7 +51,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   if (text.startsWith('.practice')) {
     const [, mode, radius] = text.split(/\s+/)
     if (mode !== 'pvp' && mode !== 'off') return log('console', 'use: .practice pvp [radius]  or  .practice off')
-    practice = ctx.practice = mode === 'pvp' ? Math.min(Math.max(Number(radius) || 10, 3), 32) : 0
+    practice = ctx.practice = mode === 'pvp' ? Math.min(Math.max(Number(radius) || 100, 3), 128) : 0
     ctx.combat.end(); ctx.interrupt(); bot.clearControlStates()
     return log('console', practice ? `pvp practice on: attacking any player within ${practice} blocks` : 'practice off, back to normal')
   }
