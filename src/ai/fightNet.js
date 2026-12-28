@@ -11,7 +11,7 @@ const MODEL = path.join(DIR, 'model.json')
 const ACTIONS = ['push', 'hold', 'back', 'left', 'right', 'jump']
 const HIDDEN = 16
 const INPUTS = 6 + ACTIONS.length
-const MIN_SAMPLES = 2000
+const MIN_SAMPLES = 300
 
 const input = (state, action) => [...state, ...ACTIONS.map((_, i) => (i === action ? 1 : 0))]
 
@@ -63,6 +63,8 @@ function load () {
 
 function attach (bot, ctx) {
   let net = null, last = null, training = false, fresh = 0, lastSwing = 0, landed = 0
+  let total = load().length
+  log('learn', `${total} fight moves saved (first training at ${MIN_SAMPLES})`)
   try { net = JSON.parse(fs.readFileSync(MODEL, 'utf8')); log('learn', 'model loaded') } catch {}
 
   bot.on('entityHurt', e => { if (last && e === last.target && Date.now() - lastSwing < 500) { landed++; lastSwing = 0 } })
@@ -81,6 +83,7 @@ function attach (bot, ctx) {
     fs.appendFile(DATA, line, () => {})
     drive.queue(line)
     fresh++
+    if (++total % 50 === 0) log('learn', `${total} fight moves recorded`)
   }
   function apply (action) {
     const on = { push: ['forward', 'sprint'], hold: [], back: ['back'], left: ['left'], right: ['right'], jump: ['forward', 'jump'] }[ACTIONS[action]]
@@ -105,7 +108,7 @@ function attach (bot, ctx) {
   async function retrain () {
     if (training || ctx.combat?.target) return
     const samples = load()
-    if (samples.length < MIN_SAMPLES || (net && fresh < 200)) return
+    if (samples.length < MIN_SAMPLES || (net && fresh < 100)) return
     training = true
     try {
       log('learn', `training on ${samples.length} moves`)
@@ -120,7 +123,7 @@ function attach (bot, ctx) {
       log('learn', 'training failed: ' + e.message)
     } finally { training = false }
   }
-  const timer = setInterval(retrain, 600000)
+  const timer = setInterval(retrain, 120000)
   setTimeout(retrain, 30000)
   bot.once('end', () => clearInterval(timer))
 }

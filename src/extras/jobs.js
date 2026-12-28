@@ -77,6 +77,8 @@ module.exports = (bot, ctx) => {
     return null
   }
   async function step () {
+    if (job && /_log$/.test(job.block || '') && bot.entity.position.y < 60 &&
+      !bot.findBlock({ matching: b => !!b && b.name === job.block, maxDistance: 8 })) job = null
     if (!job) return false
     await (job.name === 'house' ? house() : mine())
     return true

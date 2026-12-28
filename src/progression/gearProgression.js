@@ -8,6 +8,19 @@ module.exports = (bot, ctx) => {
   const ownsAt = (slot, min) => inv.has(`netherite_${slot}`) || inv.has(`diamond_${slot}`) ||
     (min === 'iron' && inv.has(`iron_${slot}`))
 
+  // no pickaxe means stuck underground, so make a new one first
+  ctx.repick = async () => {
+    if (inv.best('pickaxe')) return false
+    const iron = inv.count('iron_ingot') + inv.count('raw_iron') >= 3
+    if (!iron && cobble() < 3) return false
+    ctx.task('replacing my pickaxe')
+    if (inv.count(n => n.endsWith('_planks')) < 6 && inv.count(gather.isLog)) { await gather.planks(); return true }
+    if (inv.count('stick') < 2) return craft.craft('stick', false)
+    if (iron && inv.count('iron_ingot') < 3 && inv.count('raw_iron')) return craft.smelt('raw_iron')
+    if (iron && inv.count('iron_ingot') >= 3 && await craft.craft('iron_pickaxe')) return true
+    return cobble() >= 3 ? craft.craft('stone_pickaxe') : false
+  }
+
   // does exactly one next step, then returns so combat can interrupt
   return async function step () {
     if (gather.woodStock() < 6) { ctx.task('chopping wood'); return gather.wood() }

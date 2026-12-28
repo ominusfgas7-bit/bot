@@ -23,5 +23,6 @@ module.exports = (bot, ctx) => async function mob (target, d) {
   const ready = ctx.cooldownReady()
   bot.setControlState('back', !ready && d < 3.3)
   bot.setControlState('forward', ready ? d > 2.8 : d > 3.7)
-  if (d <= 3 && ctx.cooldownReady()) ctx.swing(target)
+  if (target.name !== 'creeper') ctx.moveModel?.(target, d) // practise movement on mobs too
+  if (d <= 3 && ctx.cooldownReady()) { ctx.noteSwing?.(); ctx.swing(target) }
 }
