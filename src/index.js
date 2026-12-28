@@ -26,6 +26,7 @@ function start () {
   require('./fixes')(bot)
   require('./inputPacket')(bot)
   require('./vanillaMovement')(bot)
+  require('./recorder').tap(bot) // after the fixes, so it sees what is really sent
   require('./auth')(bot)
   require('./console')(bot, ctx)
 

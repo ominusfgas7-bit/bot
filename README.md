@@ -89,3 +89,6 @@ The bot digs blocks while pathing, so protect builds with a claim plugin.
 
 ## PvP practice
 Type `.practice pvp` in the bot console (or `.practice pvp 30` for a different radius; the default is 100). The bot stops its chores and attacks any player who comes close. `.practice off` goes back to normal.
+
+## Compare with a real client
+Type `.record` in the bot console, then join `<bot server ip>:<its port>` with your own Java client (1.21.11) and play for a minute. `.record off` stops it. It saves `data/client-packets.log` and `data/bot-packets.log`. Chat and passwords are not saved.

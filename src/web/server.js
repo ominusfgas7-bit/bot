@@ -121,4 +121,9 @@ function setPassword (pw) {
   fs.writeFileSync(CONFIG, JSON.stringify({ password: pw }))
   start()
 }
-module.exports = { attach, setPassword }
+function stop () {
+  server?.closeAllConnections()
+  server?.close()
+  server = null
+}
+module.exports = { attach, setPassword, start, stop }
