@@ -30,7 +30,18 @@ module.exports = bot => {
   let before = null, moved = ''
   const xyz = p => `${p.x.toFixed(2)} ${p.y.toFixed(2)} ${p.z.toFixed(2)}`
   bot._client?.prependListener('position', () => { before = bot.entity?.position?.clone() })
+  // half-jump freeze: a teleport lets the bot jump again at once, straight into the next pullback.
+  // After 3 quick pullbacks, let go of every key so it can fall and settle
+  let recent = []
   bot.on('forcedMove', () => {
+    const now = Date.now()
+    recent = [...recent.filter(t => now - t < 2000), now]
+    if (recent.length >= 3 && !(now < bot.calmUntil)) {
+      recent = []
+      bot.calmUntil = now + 1500
+      bot.pathfinder?.setGoal(null)
+      bot.clearControlStates?.()
+    }
     pulls++
     if (before) moved = `, bot was at ${xyz(before)} and server put it at ${xyz(bot.entity.position)}`
   })

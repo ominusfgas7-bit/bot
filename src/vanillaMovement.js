@@ -2,6 +2,7 @@
 const { log } = require('./util')
 
 module.exports = bot => {
+  bot.calmUntil = 0
   // 1. the real client says when it is pressed against a wall; mineflayer always says no
   const MOVES = new Set(['position', 'position_look', 'look', 'flying'])
   const write = bot._client.write
@@ -26,6 +27,8 @@ module.exports = bot => {
     const physics = bot.physics
     const simulate = physics.simulatePlayer
     physics.simulatePlayer = (state, world) => {
+      // combat or tasks may press keys again while settling: ignore them (see fixes.js)
+      if (Date.now() < bot.calmUntil) state.control = { forward: false, back: false, left: false, right: false, jump: false, sprint: false, sneak: false }
       physics.waterInertia = state.control.sprint ? 0.9 : 0.8
       return simulate(state, world)
     }
