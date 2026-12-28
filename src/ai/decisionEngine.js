@@ -15,7 +15,7 @@ module.exports = (bot, ctx) => {
   // priority 1: threats (checked 4x a second, interrupts anything below)
   ctx.hold = ms => { holdUntil = Date.now() + ms; ctx.combat.end(); ctx.interrupt(); ctx.task('standing still for teleport') }
   function watch () {
-    if (!bot.entity || bot.isSleeping || Date.now() < holdUntil) return
+    if (!bot.entity || bot.isSleeping || ctx.manual || Date.now() < holdUntil) return
     const { threats, combat } = ctx
     if (combat.target?.type === 'player') return
     const enemy = threats.enemies(16)[0]
@@ -66,7 +66,7 @@ module.exports = (bot, ctx) => {
   async function loop () {
     while (alive) {
       await sleep(rand(200, 600))
-      if (!bot.entity || paused || following || fleeing || Date.now() < holdUntil || ctx.combat.target || bot.isSleeping) continue
+      if (!bot.entity || ctx.manual || paused || following || fleeing || Date.now() < holdUntil || ctx.combat.target || bot.isSleeping) continue
       stepGen = generation
       try { await step() } catch (e) {
         log.debug('ai', e.stack)

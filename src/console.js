@@ -32,6 +32,12 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     else if (url) return log('console', 'use: .drive <url> <secret>')
     return drive.upload().then(() => log('console', 'drive checked'))
   }
+  if (text.startsWith('.web ')) {
+    const pw = text.slice(5).trim()
+    if (pw.length < 8) return log('console', 'use a password with at least 8 characters')
+    require('./web/server').setPassword(pw)
+    return log('console', 'web control ready')
+  }
   // .ai <key> <model> saves the AI settings without editing files
   if (text.startsWith('.ai ')) {
     const [, key, model] = text.split(/\s+/)

@@ -7,7 +7,7 @@ module.exports = (bot, ctx) => {
   let escaping = false, lastTorch = null
 
   async function escapeLava () {
-    if (escaping || !bot.entity) return
+    if (escaping || !bot.entity || ctx.manual) return
     const inLava = bot.entity.isInLava
     const burning = bot.entity.metadata?.[0] & 1
     if (!inLava && !burning) return

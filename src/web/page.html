@@ -1,0 +1,105 @@
+<!doctype html>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Bot control</title>
+<style>
+body{margin:0;background:#111;color:#eee;font:14px system-ui;user-select:none;touch-action:none;text-align:center}
+canvas{width:100%;max-width:960px;aspect-ratio:16/9;image-rendering:pixelated;background:#222;display:block;margin:auto}
+button{background:#333;color:#eee;border:1px solid #555;border-radius:8px;padding:14px 16px;margin:2px;font-size:15px;touch-action:none}
+button.on{background:#575}
+#bar button{padding:6px;font-size:11px;min-width:64px}
+input{background:#222;color:#eee;border:1px solid #555;border-radius:6px;padding:10px;width:55%}
+.row{display:flex;justify-content:center;align-items:center;flex-wrap:wrap}
+</style>
+<canvas id="c" width="240" height="135"></canvas>
+<div id="info">connecting...</div>
+<div id="bar" class="row"></div>
+<div class="row">
+  <button data-k="left">◀</button><button data-k="forward">▲</button><button data-k="back">▼</button><button data-k="right">▶</button>
+  <button data-k="jump">Jump</button><button data-k="sprint">Sprint</button><button data-k="sneak">Sneak</button>
+</div>
+<div class="row"><button id="attack">⚔ Hit / Mine</button><button id="use">✋ Use / Place</button><button id="auto">🤖 Autopilot</button></div>
+<div class="row"><input id="chat" placeholder="chat or /command"><button id="say">Send</button></div>
+<div>Drag on the screen to look around. Keyboard: WASD, space, shift, F hit, R use, 1-9.</div>
+<script>
+const $ = id => document.getElementById(id), cv = $('c'), g = cv.getContext('2d')
+let pw = sessionStorage.getItem('pw') || prompt('Password'), s = null, keys = {}, yaw = 0, pitch = 0, turn = [0, 0]
+sessionStorage.setItem('pw', pw)
+const act = body => fetch('/act', { method: 'POST', headers: { 'x-password': pw }, body: JSON.stringify(body) })
+const COLORS = { grass_block: '#5a9c3c', dirt: '#86603c', stone: '#7d7d7d', water: '#3467d6', lava: '#e8641a', sand: '#dbcf8e', gravel: '#8a8580', snow: '#eef', bedrock: '#333', netherrack: '#7a3030', obsidian: '#1c1030' }
+const RULES = [[/diamond_ore/, '#5ee6e0'], [/iron_ore/, '#c9a184'], [/coal_ore/, '#444'], [/gold_ore/, '#f4d03f'], [/_ore$/, '#b66'], [/leaves/, '#2f6b24'], [/log|wood/, '#6b4f2a'], [/planks|crafting|chest/, '#a8844f'], [/deepslate/, '#55555c'], [/cobble|furnace/, '#6e6e6e'], [/grass|fern|flower|sapling|cane|wheat/, '#6db04a'], [/glass/, '#bde']]
+const color = n => COLORS[n] || (RULES.find(r => r[0].test(n)) || [0, '#999'])[1]
+const rgb = h => { h = h.slice(1); if (h.length === 3) h = [...h].map(c => c + c).join(''); return [0, 2, 4].map(i => parseInt(h.substr(i, 2), 16)) }
+
+function draw () {
+  if (!s) return
+  const [W, H] = [cv.width, cv.height], img = g.createImageData(W, H), [sx, sy, sz] = s.size
+  const eye = [s.pos[0] - s.origin[0], s.pos[1] + 1.62 - s.origin[1], s.pos[2] - s.origin[2]]
+  const cols = s.palette.map(n => rgb(color(n))), skip = s.palette.map(n => /^(air|short_grass|leaf_litter|torch)$/.test(n))
+  const f = 1 / Math.tan(0.61), cy = Math.cos(yaw), syw = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), depth = new Float32Array(W * H)
+  for (let py = 0; py < H; py++) for (let px = 0; px < W; px++) {
+    const u = (px - W / 2) / (H / 2) / f, v = (H / 2 - py) / (H / 2) / f
+    // camera ray to world ray (mineflayer: yaw 0 faces -z)
+    const fy = sp + v * cp, fz = cp - v * sp
+    const d = [-syw * fz + cy * u, fy, -cy * fz - syw * u]
+    const c = eye.map(Math.floor), step = d.map(Math.sign), delta = d.map(x => Math.abs(1 / x))
+    const next = d.map((x, i) => (x > 0 ? c[i] + 1 - eye[i] : eye[i] - c[i]) * delta[i])
+    let col = [135, 190, 235], t = 99, side = 0
+    for (let n = 0; n < 48; n++) {
+      side = next[0] < next[1] ? (next[0] < next[2] ? 0 : 2) : (next[1] < next[2] ? 1 : 2)
+      const dist = next[side]; c[side] += step[side]; next[side] += delta[side]
+      if (c[0] < 0 || c[1] < 0 || c[2] < 0 || c[0] >= sx || c[1] >= sy || c[2] >= sz) break
+      const id = s.cells[(c[1] * sz + c[2]) * sx + c[0]]
+      if (!skip[id]) {
+        const shade = (side === 1 ? (step[1] < 0 ? 1 : 0.55) : side === 0 ? 0.8 : 0.68) * (1 - Math.min(dist, 20) / 50)
+        col = cols[id].map(x => x * shade); t = dist; break
+      }
+    }
+    const i = (py * W + px) * 4
+    img.data.set([col[0], col[1], col[2], 255], i); depth[py * W + px] = t
+  }
+  g.putImageData(img, 0, 0)
+  for (const e of s.entities) {
+    const r = [0, 1, 2].map(i => e.pos[i] - s.origin[i] - eye[i]); r[1] += e.h / 2
+    const x = r[0] * cy - r[2] * syw, z0 = -r[0] * syw - r[2] * cy
+    const y = r[1] * cp - z0 * sp, z = z0 * cp + r[1] * sp
+    if (z < 0.3) continue
+    const k = f / z * H / 2, X = W / 2 + x * k, Y = H / 2 - y * k, h = e.h * k
+    if (X < 0 || X >= W || depth[Math.max(0, Math.min(H - 1, Y | 0)) * W + (X | 0)] < z - 0.6) continue
+    g.fillStyle = e.player ? '#e74' : '#c3c'; g.fillRect(X - h / 6, Y - h / 2, h / 3, h)
+    g.fillStyle = '#fff'; g.font = '8px sans-serif'; g.textAlign = 'center'; g.fillText(e.name, X, Y - h / 2 - 2)
+  }
+  g.fillStyle = '#fff'; g.fillRect(W / 2 - 3, H / 2, 7, 1); g.fillRect(W / 2, H / 2 - 3, 1, 7)
+}
+async function poll () {
+  try {
+    const res = await fetch('/state', { headers: { 'x-password': pw } })
+    if (res.status === 401) { sessionStorage.removeItem('pw'); pw = prompt('Wrong password, try again'); sessionStorage.setItem('pw', pw) }
+    else if (res.ok) {
+      s = await res.json(); yaw = s.yaw; pitch = s.pitch; draw()
+      $('info').textContent = `❤ ${Math.round(s.health)}  🍗 ${s.food}  ${s.manual ? 'YOU are playing' : 'autopilot: ' + s.task}`
+      $('bar').innerHTML = ''
+      s.hotbar.forEach((item, i) => { const b = document.createElement('button'); b.textContent = `${i + 1} ${item ? item.replace(/_/g, ' ') : '-'}`; if (i === s.slot) b.className = 'on'; b.onclick = () => act({ type: 'slot', slot: i }); $('bar').appendChild(b) })
+    } else $('info').textContent = await res.text()
+  } catch { $('info').textContent = 'cannot reach the bot' }
+  setTimeout(poll, 250)
+}
+const press = (k, down) => { if (!!keys[k] === down) return; keys[k] = down; act({ type: 'keys', keys }) }
+setInterval(() => { if (Object.values(keys).some(Boolean)) act({ type: 'keys', keys }) }, 500)
+document.querySelectorAll('[data-k]').forEach(b => {
+  b.onpointerdown = e => { b.setPointerCapture(e.pointerId); press(b.dataset.k, true) }
+  b.onpointerup = b.onpointercancel = () => press(b.dataset.k, false)
+})
+let drag = null
+cv.onpointerdown = e => { cv.setPointerCapture(e.pointerId); drag = [e.clientX, e.clientY] }
+cv.onpointerup = () => { drag = null }
+cv.onpointermove = e => { if (!drag) return; turn[0] -= (e.clientX - drag[0]) * 0.006; turn[1] -= (e.clientY - drag[1]) * 0.006; drag = [e.clientX, e.clientY] }
+setInterval(() => { if (turn[0] || turn[1]) { act({ type: 'look', yaw: turn[0], pitch: turn[1] }); yaw += turn[0]; pitch += turn[1]; turn = [0, 0]; draw() } }, 100)
+$('attack').onclick = () => act({ type: 'attack' })
+$('use').onclick = () => act({ type: 'use' })
+$('auto').onclick = () => act({ type: 'auto' })
+$('say').onclick = () => { act({ type: 'chat', text: $('chat').value }); $('chat').value = '' }
+const MAP = { w: 'forward', s: 'back', a: 'left', d: 'right', ' ': 'jump', shift: 'sneak', control: 'sprint' }
+onkeydown = e => { if (e.target.id === 'chat') return; const k = e.key.toLowerCase(); if (MAP[k]) { e.preventDefault(); press(MAP[k], true) } if (k === 'f') $('attack').onclick(); if (k === 'r') $('use').onclick(); if (k >= '1' && k <= '9') act({ type: 'slot', slot: k - 1 }) }
+onkeyup = e => { const k = e.key.toLowerCase(); if (MAP[k]) press(MAP[k], false) }
+poll()
+</script>

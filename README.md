@@ -57,6 +57,11 @@ create an OAuth client of type "TVs and Limited Input devices". Then in the bot 
 The bot stays offline until a Google Drive works, and prints the Google sign in link in the console.
 Turn off with `features.requireDrive: false`. It also keeps a sugarcane farm next to water.
 
+## Play as the bot in a browser
+Console: `.web <password>` (8+ characters), then open `http://<bot-server-ip>:<port>`.
+The port is the Pterodactyl server's allocation (or `WEB_PORT`). The bot stops its own actions while you play.
+It is plain HTTP, so use a password you use nowhere else.
+
 ## Chat commands
 Anyone: `!status`, `!duel`, `!gg`. Owners: `!follow`, `!stop` (toggle), `!sethome`.
 
