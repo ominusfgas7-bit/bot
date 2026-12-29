@@ -94,4 +94,4 @@ Type `.practice pvp` in the bot console (or `.practice pvp 30` for a different r
 Type `.record` in the bot console, then join `<bot server ip>:<its port>` with your own Java client (1.21.11) and play for a minute. `.record off` stops it. It saves `data/client-packets.log` and `data/bot-packets.log`. Chat and passwords are not saved.
 
 ## Modes
-When the bot starts, the console asks: `1` PvP practice, `2` AFK, `3` normal survival. With no answer in 60 seconds it picks survival (or AFK if that was the last choice). Change any time with `.mode 1`, `.mode 2` or `.mode 3`.
+When the bot starts, the console asks: `1` PvP practice, `2` AFK (does nothing, does not fight back), `3` normal survival. With no answer in 60 seconds it picks survival (or AFK if that was the last choice). Change any time with `.mode 1`, `.mode 2` or `.mode 3`.

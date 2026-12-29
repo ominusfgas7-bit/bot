@@ -10,6 +10,7 @@ function apply () {
   if (!ctx) return
   ctx.practice = current === 'practice' ? radius : 0
   ctx.afk = current === 'afk' || current === null // stand still until a mode is picked
+  if (bot) bot.afk = ctx.afk
 }
 function set (mode, range) {
   clearTimeout(timer)
@@ -22,7 +23,7 @@ function set (mode, range) {
   ctx?.combat?.end()
   ctx?.interrupt?.()
   if (bot?.entity) bot.clearControlStates()
-  log('mode', { practice: `PvP practice: attacking any player within ${radius} blocks`, afk: 'AFK: standing still, still fights back', survival: 'normal survival' }[mode])
+  log('mode', { practice: `PvP practice: attacking any player within ${radius} blocks`, afk: 'AFK: doing nothing', survival: 'normal survival' }[mode])
 }
 function ask () {
   asking = true

@@ -6,8 +6,9 @@ const { Vec3 } = require('vec3')
 const { log } = require('../util')
 
 const CONFIG = path.join(__dirname, '../../data/web.json')
-const R = 16, DOWN = 5, UP = 10 // size of the world slice sent to the browser
-let bot = null, ctx = null, server = null, lastSeen = 0, lastInput = 0, fails = []
+const R = 20, DOWN = 8, UP = 12 // size of the world slice sent to the browser
+let bot = null, ctx = null, server = null, lastSeen = 0, lastInput = 0, fails = [], cache = null
+const chat = [] // last few chat lines, shown on the page
 
 const password = () => { try { return JSON.parse(fs.readFileSync(CONFIG, 'utf8')).password } catch { return null } }
 
@@ -24,29 +25,38 @@ function takeOver () {
   ctx.manual = true
   log('web', 'manual control from the browser')
 }
-function snapshot () {
-  const me = bot.entity.position
-  const o = me.floored().offset(-R, -DOWN, -R)
-  const palette = ['air'], ids = new Map([['air', 0]]), cells = []
+// the blocks around the bot, with their real shapes (slabs, stairs...)
+function world () {
+  if (cache && Date.now() - cache.time < 600) return cache.data
+  const o = bot.entity.position.floored().offset(-R, -DOWN, -R)
+  const palette = [{ n: 'air', b: [] }], ids = new Map([['air', 0]]), cells = []
   const p = new Vec3(0, 0, 0)
   for (let y = 0; y < DOWN + UP; y++) {
     for (let z = 0; z <= R * 2; z++) {
       for (let x = 0; x <= R * 2; x++) {
         p.x = o.x + x; p.y = o.y + y; p.z = o.z + z
-        let name = bot.blockAt(p, false)?.name || 'air'
-        if (name === 'cave_air') name = 'air'
-        if (!ids.has(name)) { ids.set(name, palette.length); palette.push(name) }
-        cells.push(ids.get(name))
+        const block = bot.blockAt(p, false)
+        const air = !block || /(^|_)air$/.test(block.name)
+        const key = air ? 'air' : block.name + JSON.stringify(block.shapes)
+        if (!ids.has(key)) { ids.set(key, palette.length); palette.push({ n: block.name, b: block.shapes }) }
+        cells.push(ids.get(key))
       }
     }
   }
+  const data = JSON.stringify({ origin: [o.x, o.y, o.z], size: [R * 2 + 1, DOWN + UP, R * 2 + 1], palette, cells })
+  cache = { time: Date.now(), data }
+  return data
+}
+// everything that changes quickly
+function snapshot () {
+  const me = bot.entity.position
   return {
-    origin: [o.x, o.y, o.z], size: [R * 2 + 1, DOWN + UP, R * 2 + 1], palette, cells,
     pos: [me.x, me.y, me.z], yaw: bot.entity.yaw, pitch: bot.entity.pitch, health: bot.health, food: bot.food,
-    manual: !!ctx.manual, task: ctx.current || '', slot: bot.quickBarSlot,
-    hotbar: bot.inventory.slots.slice(36, 45).map(i => i && `${i.name} ${i.count}`),
+    level: bot.experience?.level || 0, xp: bot.experience?.progress || 0, sneak: !!bot.getControlState('sneak'),
+    manual: !!ctx.manual, task: ctx.current || '', slot: bot.quickBarSlot, chat,
+    hotbar: bot.inventory.slots.slice(36, 45).map(i => i && { name: i.name, count: i.count }),
     entities: Object.values(bot.entities).filter(e => e !== bot.entity && e.position.distanceTo(me) < R)
-      .map(e => ({ name: e.username || e.name, player: e.type === 'player', h: e.height || 1.8, pos: [e.position.x, e.position.y, e.position.z] }))
+      .map(e => ({ name: e.username || e.name, player: e.type === 'player', item: e.name === 'item', h: e.height || 1.8, w: e.width || 0.6, yaw: e.yaw, pos: [e.position.x, e.position.y, e.position.z] }))
   }
 }
 const looking = () => bot.entityAtCursor?.(3.5)
@@ -90,6 +100,7 @@ function handler (req, res) {
   if (!password() || req.headers['x-password'] !== password()) { fails.push(Date.now()); return send(401, 'text/plain', 'wrong password') }
   if (!bot?.entity) return send(503, 'text/plain', 'bot is not in the server')
   lastSeen = Date.now()
+  if (url.pathname === '/world') return send(200, 'application/json', world())
   if (url.pathname === '/state') return send(200, 'application/json', JSON.stringify(snapshot()))
   if (url.pathname === '/act' && req.method === 'POST') {
     let body = ''
@@ -115,7 +126,15 @@ function start () {
     if (Date.now() - lastSeen > 20000) release()
   }, 500).unref()
 }
-function attach (newBot, newCtx) { bot = newBot; ctx = newCtx; start() }
+function attach (newBot, newCtx) {
+  bot = newBot; ctx = newCtx; cache = null
+  bot.on('messagestr', (text, position) => {
+    if (position === 'game_info' || !text.trim()) return
+    chat.push(text.slice(0, 200))
+    if (chat.length > 8) chat.shift()
+  })
+  start()
+}
 function setPassword (pw) {
   fs.mkdirSync(path.dirname(CONFIG), { recursive: true })
   fs.writeFileSync(CONFIG, JSON.stringify({ password: pw }))

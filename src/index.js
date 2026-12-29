@@ -73,7 +73,7 @@ function start () {
   bot.on('entitySwingArm', e => { if (e.type === 'player') swings[e.username] = Date.now() })
   bot.on('health', () => { if (bot.health < health) stats.hurt(health - bot.health); health = bot.health })
   bot.on('entityHurt', e => {
-    if (e !== bot.entity || !ctx.combat) return
+    if (e !== bot.entity || !ctx.combat || ctx.afk) return
     const hit = Object.values(bot.players).find(p => p.entity && p.username !== bot.username &&
       !ctx.threats.isFriend(p.username) && Date.now() - (swings[p.username] || 0) < 400 &&
       ctx.threats.dist(p.entity) < 4)
@@ -89,7 +89,7 @@ function start () {
   })
 
   bot.on('chat', (user, msg) => {
-    if (user === bot.username || !brain) return
+    if (user === bot.username || !brain || ctx.afk) return
     const cmd = msg.trim().toLowerCase()
     const owner = cfg.owners.includes(user)
     const entity = bot.players[user]?.entity

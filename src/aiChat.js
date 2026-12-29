@@ -21,7 +21,7 @@ module.exports = (bot, ctx) => {
   const history = []
   let last = 0
   bot.on('chat', async (user, message) => {
-    if (user === bot.username || Date.now() - last < 6000) return
+    if (user === bot.username || bot.afk || Date.now() - last < 6000) return
     if (!message.toLowerCase().includes(bot.username.toLowerCase())) return
     last = Date.now()
     history.push({ role: 'user', content: `${user}: ${message}` })

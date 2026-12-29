@@ -39,7 +39,7 @@ module.exports = (bot, ctx) => {
   }
 
   function engage (entity, why) {
-    if (target === entity || ctx.manual) return
+    if (target === entity || ctx.manual || ctx.afk) return
     target = entity; reason = why; lost = 0; lastSwing = Date.now()
     ctx.interrupt()
     log('combat', `engaging ${entity.username || entity.name} (${why})`)

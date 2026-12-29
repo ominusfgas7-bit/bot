@@ -1,105 +1,316 @@
 <!doctype html>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Bot control</title>
 <style>
-body{margin:0;background:#111;color:#eee;font:14px system-ui;user-select:none;touch-action:none;text-align:center}
-canvas{width:100%;max-width:960px;aspect-ratio:16/9;image-rendering:pixelated;background:#222;display:block;margin:auto}
-button{background:#333;color:#eee;border:1px solid #555;border-radius:8px;padding:14px 16px;margin:2px;font-size:15px;touch-action:none}
-button.on{background:#575}
-#bar button{padding:6px;font-size:11px;min-width:64px}
-input{background:#222;color:#eee;border:1px solid #555;border-radius:6px;padding:10px;width:55%}
-.row{display:flex;justify-content:center;align-items:center;flex-wrap:wrap}
+html,body{margin:0;height:100%;overflow:hidden;background:#000;color:#fff;font:14px monospace;user-select:none;touch-action:none}
+canvas{position:fixed;inset:0;width:100%;height:100%}
+#hud{image-rendering:pixelated;pointer-events:none}
+button{position:fixed;width:54px;height:54px;background:#0006;color:#fff;border:2px solid #fff6;border-radius:8px;font:bold 15px monospace;touch-action:none;padding:0}
+button.down{background:#fff5}
+#info{position:fixed;top:6px;left:8px;text-shadow:1px 1px #000;pointer-events:none}
+#log{position:fixed;left:8px;top:30px;max-width:60%;text-shadow:1px 1px #000;pointer-events:none;white-space:pre-wrap;font-size:12px}
+#chat{position:fixed;left:8px;right:8px;top:35%;background:#000c;color:#fff;border:1px solid #888;padding:10px;font:14px monospace;display:none}
 </style>
-<canvas id="c" width="240" height="135"></canvas>
-<div id="info">connecting...</div>
-<div id="bar" class="row"></div>
-<div class="row">
-  <button data-k="left">◀</button><button data-k="forward">▲</button><button data-k="back">▼</button><button data-k="right">▶</button>
-  <button data-k="jump">Jump</button><button data-k="sprint">Sprint</button><button data-k="sneak">Sneak</button>
-</div>
-<div class="row"><button id="attack">⚔ Hit / Mine</button><button id="use">✋ Use / Place</button><button id="auto">🤖 Autopilot</button></div>
-<div class="row"><input id="chat" placeholder="chat or /command"><button id="say">Send</button></div>
-<div>Drag on the screen to look around. Keyboard: WASD, space, shift, F hit, R use, 1-9.</div>
+<canvas id="gl"></canvas><canvas id="hud"></canvas>
+<div id="info">connecting...</div><div id="log"></div>
+<input id="chat" placeholder="chat or /command, Enter to send" autocomplete="off">
+<button data-k="forward" style="left:70px;bottom:190px">▲</button>
+<button data-k="left" style="left:12px;bottom:132px">◀</button>
+<button data-k="back" style="left:70px;bottom:132px">▼</button>
+<button data-k="right" style="left:128px;bottom:132px">▶</button>
+<button data-k="sprint" style="left:12px;bottom:190px">RUN</button>
+<button data-k="jump" style="right:12px;bottom:132px">JUMP</button>
+<button data-k="sneak" style="right:70px;bottom:132px">SNK</button>
+<button id="attack" style="right:12px;bottom:190px">⚔</button>
+<button id="use" style="right:70px;bottom:190px">✋</button>
+<button id="talk" style="right:12px;top:8px">💬</button>
+<button id="auto" style="right:70px;top:8px">BOT</button>
 <script>
-const $ = id => document.getElementById(id), cv = $('c'), g = cv.getContext('2d')
-let pw = sessionStorage.getItem('pw') || prompt('Password'), s = null, keys = {}, yaw = 0, pitch = 0, turn = [0, 0]
+const $ = id => document.getElementById(id)
+const RAW = 'https://raw.githubusercontent.com/PrismarineJS/minecraft-assets/master/data/1.21.11/'
+let pw = sessionStorage.getItem('pw') || prompt('Password') || '', state = null, world = null, models = {}
 sessionStorage.setItem('pw', pw)
-const act = body => fetch('/act', { method: 'POST', headers: { 'x-password': pw }, body: JSON.stringify(body) })
-const COLORS = { grass_block: '#5a9c3c', dirt: '#86603c', stone: '#7d7d7d', water: '#3467d6', lava: '#e8641a', sand: '#dbcf8e', gravel: '#8a8580', snow: '#eef', bedrock: '#333', netherrack: '#7a3030', obsidian: '#1c1030' }
-const RULES = [[/diamond_ore/, '#5ee6e0'], [/iron_ore/, '#c9a184'], [/coal_ore/, '#444'], [/gold_ore/, '#f4d03f'], [/_ore$/, '#b66'], [/leaves/, '#2f6b24'], [/log|wood/, '#6b4f2a'], [/planks|crafting|chest/, '#a8844f'], [/deepslate/, '#55555c'], [/cobble|furnace/, '#6e6e6e'], [/grass|fern|flower|sapling|cane|wheat/, '#6db04a'], [/glass/, '#bde']]
-const color = n => COLORS[n] || (RULES.find(r => r[0].test(n)) || [0, '#999'])[1]
-const rgb = h => { h = h.slice(1); if (h.length === 3) h = [...h].map(c => c + c).join(''); return [0, 2, 4].map(i => parseInt(h.substr(i, 2), 16)) }
+const api = (path, body) => fetch(path, { method: body ? 'POST' : 'GET', headers: { 'x-password': pw }, body: body && JSON.stringify(body) })
+const act = body => api('/act', body).catch(() => {})
 
-function draw () {
-  if (!s) return
-  const [W, H] = [cv.width, cv.height], img = g.createImageData(W, H), [sx, sy, sz] = s.size
-  const eye = [s.pos[0] - s.origin[0], s.pos[1] + 1.62 - s.origin[1], s.pos[2] - s.origin[2]]
-  const cols = s.palette.map(n => rgb(color(n))), skip = s.palette.map(n => /^(air|short_grass|leaf_litter|torch)$/.test(n))
-  const f = 1 / Math.tan(0.61), cy = Math.cos(yaw), syw = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), depth = new Float32Array(W * H)
-  for (let py = 0; py < H; py++) for (let px = 0; px < W; px++) {
-    const u = (px - W / 2) / (H / 2) / f, v = (H / 2 - py) / (H / 2) / f
-    // camera ray to world ray (mineflayer: yaw 0 faces -z)
-    const fy = sp + v * cp, fz = cp - v * sp
-    const d = [-syw * fz + cy * u, fy, -cy * fz - syw * u]
-    const c = eye.map(Math.floor), step = d.map(Math.sign), delta = d.map(x => Math.abs(1 / x))
-    const next = d.map((x, i) => (x > 0 ? c[i] + 1 - eye[i] : eye[i] - c[i]) * delta[i])
-    let col = [135, 190, 235], t = 99, side = 0
-    for (let n = 0; n < 48; n++) {
-      side = next[0] < next[1] ? (next[0] < next[2] ? 0 : 2) : (next[1] < next[2] ? 1 : 2)
-      const dist = next[side]; c[side] += step[side]; next[side] += delta[side]
-      if (c[0] < 0 || c[1] < 0 || c[2] < 0 || c[0] >= sx || c[1] >= sy || c[2] >= sz) break
-      const id = s.cells[(c[1] * sz + c[2]) * sx + c[0]]
-      if (!skip[id]) {
-        const shade = (side === 1 ? (step[1] < 0 ? 1 : 0.55) : side === 0 ? 0.8 : 0.68) * (1 - Math.min(dist, 20) / 50)
-        col = cols[id].map(x => x * shade); t = dist; break
-      }
+// ---------- textures: one atlas of 32x32 tiles, filled as blocks are first seen
+const atlas = document.createElement('canvas'); atlas.width = atlas.height = 512
+const ac = atlas.getContext('2d'); ac.fillStyle = '#fff'; ac.fillRect(0, 0, 16, 16) // tile 0 = plain white
+const tiles = {}; let nextTile = 1, atlasDirty = true
+function image (path, ok, fail) { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => ok(i); i.onerror = () => fail && fail(); i.src = RAW + path + '.png' }
+function tile (path) {
+  if (!path) return 0
+  if (path in tiles) return tiles[path]
+  const n = tiles[path] = nextTile++, x = (n % 32) * 16, y = (n >> 5) * 16
+  ac.fillStyle = '#777'; ac.fillRect(x, y, 16, 16)
+  image(path, i => { ac.clearRect(x, y, 16, 16); ac.drawImage(i, 0, 0, 16, 16, x, y, 16, 16); atlasDirty = true; if (world) build() })
+  return n
+}
+const skin = document.createElement('canvas'); skin.width = skin.height = 64
+let skinReady = false
+image('entity/player/wide/steve', i => { ac.drawImage(i, 0, 0, 64, 64, 448, 448, 64, 64); skinReady = atlasDirty = true })
+
+const clean = s => s && s.replace('minecraft:', '').replace(/^block\//, 'blocks/')
+const looks = {}
+function look (name) {
+  if (looks[name]) return looks[name]
+  if (name === 'water' || name === 'lava') { const t = tile('blocks/' + name + '_still'); return looks[name] = { top: t, side: t, bottom: t, cross: t } }
+  const t = (models[name] || models[name + '_bottom'] || models[name + '_inventory'] || {}).textures || {} // _bottom: tall grass and other 2-block plants
+  const pick = (...k) => tile(clean(k.map(x => t[x]).find(Boolean) || Object.values(t)[0]) || 'blocks/' + name)
+  const l = { top: pick('top', 'up', 'end', 'all'), side: pick('side', 'north', 'all', 'end'), bottom: pick('bottom', 'down', 'end', 'all'), cross: pick('cross', 'crop', 'torch', 'plant') }
+  if (Object.keys(models).length) looks[name] = l
+  return l
+}
+function tint (name, face) {
+  if (name === 'water') return [0.25, 0.46, 0.9]
+  if (name === 'grass_block') return face === 'top' ? [0.55, 0.75, 0.35] : [1, 1, 1]
+  if (/^(short_grass|tall_grass|fern|large_fern|vine|sugar_cane)$/.test(name)) return [0.55, 0.75, 0.35]
+  if (/leaves/.test(name) && !/cherry|azalea|pale/.test(name)) return [0.45, 0.66, 0.2]
+  return [1, 1, 1]
+}
+
+// ---------- WebGL
+const gl = $('gl').getContext('webgl', { antialias: false })
+const shader = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw gl.getShaderInfoLog(s); return s }
+const prog = gl.createProgram()
+gl.attachShader(prog, shader(gl.VERTEX_SHADER, `attribute vec3 p; attribute vec2 t; attribute vec3 c; uniform vec3 eye; uniform vec2 rot; uniform float aspect;
+varying vec2 uv; varying vec3 col; varying float dist;
+void main(){ vec3 r = p - eye; float cy = cos(rot.x), sy = sin(rot.x), cp = cos(rot.y), sp = sin(rot.y);
+  float x = r.x*cy - r.z*sy, z0 = -r.x*sy - r.z*cy, y = r.y*cp - z0*sp, z = z0*cp + r.y*sp;
+  float f = 1.43, n = 0.05, far = 80.0;
+  gl_Position = vec4(x*f/aspect, y*f, z*(far+n)/(far-n) - 2.0*far*n/(far-n), z);
+  uv = t; col = c; dist = length(r); }`))
+gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, `precision mediump float; uniform sampler2D tex; uniform float alpha; varying vec2 uv; varying vec3 col; varying float dist;
+void main(){ vec4 k = texture2D(tex, uv); if (k.a < 0.4) discard;
+  vec3 c = k.rgb * col; gl_FragColor = vec4(mix(c, vec3(0.53,0.71,0.96), clamp((dist-14.0)/8.0, 0.0, 1.0)), alpha); }`))
+gl.linkProgram(prog); gl.useProgram(prog)
+const loc = n => gl.getUniformLocation(prog, n)
+const uEye = loc('eye'), uRot = loc('rot'), uAspect = loc('aspect'), uAlpha = loc('alpha')
+const attrs = [['p', 3, 0], ['t', 2, 12], ['c', 3, 20]].map(([n, size, off]) => [gl.getAttribLocation(prog, n), size, off])
+const texture = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, texture)
+for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v)
+gl.enable(gl.DEPTH_TEST); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
+const solid = { buf: gl.createBuffer(), n: 0 }, liquid = { buf: gl.createBuffer(), n: 0 }, mobs = { buf: gl.createBuffer(), n: 0 }
+function upload (mesh, data) { gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW); mesh.n = data.length / 8 }
+function draw (mesh) {
+  if (!mesh.n) return
+  gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buf)
+  for (const [a, size, off] of attrs) { gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, size, gl.FLOAT, false, 32, off) }
+  gl.drawArrays(gl.TRIANGLES, 0, mesh.n)
+}
+// one rectangle: 4 corners, texture region in atlas pixels
+function quad (out, c, u0, v0, u1, v1, col) {
+  const uv = [[u0, v1], [u1, v1], [u1, v0], [u0, v0]]
+  for (const i of [0, 1, 2, 0, 2, 3]) out.push(...c[i], uv[i][0] / 512, uv[i][1] / 512, ...col)
+}
+const FACES = [ // name, neighbour, light, corners (0 = low side, 1 = high side), uv axes
+  ['top', [0, 1, 0], 1, [[0,1,1],[1,1,1],[1,1,0],[0,1,0]]], ['bottom', [0, -1, 0], 0.5, [[0,0,0],[1,0,0],[1,0,1],[0,0,1]]],
+  ['south', [0, 0, 1], 0.8, [[0,0,1],[1,0,1],[1,1,1],[0,1,1]]], ['north', [0, 0, -1], 0.8, [[1,0,0],[0,0,0],[0,1,0],[1,1,0]]],
+  ['east', [1, 0, 0], 0.65, [[1,0,1],[1,0,0],[1,1,0],[1,1,1]]], ['west', [-1, 0, 0], 0.65, [[0,0,0],[0,0,1],[0,1,1],[0,1,0]]]]
+function build () {
+  const { size: [sx, sy, sz], cells, palette } = world, s = [], w = []
+  const full = palette.map(p => p.b.length === 1 && p.b[0].join() === '0,0,0,1,1,1' && !/leaves|glass|ice|spawner/.test(p.n))
+  const at = (x, y, z) => (x < 0 || y < 0 || z < 0 || x >= sx || y >= sy || z >= sz) ? -1 : cells[(y * sz + z) * sx + x]
+  for (let y = 0; y < sy; y++) for (let z = 0; z < sz; z++) for (let x = 0; x < sx; x++) {
+    const id = cells[(y * sz + z) * sx + x]
+    if (!id) continue
+    const { n, b } = palette[id], l = look(n), fluid = n === 'water' || n === 'lava'
+    if (!b.length && !fluid) { // plants, torches: two crossed pictures
+      const u = (l.cross % 32) * 16, v = (l.cross >> 5) * 16, col = tint(n)
+      for (const [a, c] of [[0.1, 0.9], [0.9, 0.1]]) quad(s, [[x + 0.1, y, z + a], [x + 0.9, y, z + c], [x + 0.9, y + 1, z + c], [x + 0.1, y + 1, z + a]], u, v, u + 16, v + 16, col)
+      continue
     }
-    const i = (py * W + px) * 4
-    img.data.set([col[0], col[1], col[2], 255], i); depth[py * W + px] = t
+    const boxes = fluid ? [[0, 0, 0, 1, palette[at(x, y + 1, z)]?.n === n ? 1 : 0.88, 1]] : b
+    for (const box of boxes) for (const [face, d, light, corners] of FACES) {
+      const next = at(x + d[0], y + d[1], z + d[2])
+      const edge = d[0] + d[1] + d[2] > 0 ? box[3 + d.findIndex(Boolean)] >= 1 : box[d.findIndex(Boolean)] <= 0
+      if (edge && next > 0 && (full[next] || (fluid && palette[next].n === n))) continue
+      const t = l[face] ?? l.side, u = (t % 32) * 16, v = (t >> 5) * 16
+      const pts = corners.map(k => [x + box[k[0] * 3], y + box[k[1] * 3 + 1], z + box[k[2] * 3 + 2]])
+      const up = d[1] !== 0, top = up ? 0 : 16 - Math.min(1, box[4]) * 16, bottom = up ? 16 : 16 - box[1] * 16
+      quad(fluid && n === 'water' ? w : s, pts, u, v + top, u + 16, v + bottom, tint(n, face).map(c => c * light))
+    }
   }
-  g.putImageData(img, 0, 0)
-  for (const e of s.entities) {
-    const r = [0, 1, 2].map(i => e.pos[i] - s.origin[i] - eye[i]); r[1] += e.h / 2
-    const x = r[0] * cy - r[2] * syw, z0 = -r[0] * syw - r[2] * cy
-    const y = r[1] * cp - z0 * sp, z = z0 * cp + r[1] * sp
-    if (z < 0.3) continue
-    const k = f / z * H / 2, X = W / 2 + x * k, Y = H / 2 - y * k, h = e.h * k
-    if (X < 0 || X >= W || depth[Math.max(0, Math.min(H - 1, Y | 0)) * W + (X | 0)] < z - 0.6) continue
-    g.fillStyle = e.player ? '#e74' : '#c3c'; g.fillRect(X - h / 6, Y - h / 2, h / 3, h)
-    g.fillStyle = '#fff'; g.font = '8px sans-serif'; g.textAlign = 'center'; g.fillText(e.name, X, Y - h / 2 - 2)
-  }
-  g.fillStyle = '#fff'; g.fillRect(W / 2 - 3, H / 2, 7, 1); g.fillRect(W / 2, H / 2 - 3, 1, 7)
+  upload(solid, s); upload(liquid, w)
 }
-async function poll () {
+// players look like Steve, mobs are coloured shapes
+function box (out, x, y, z, w, h, d, yaw, ox, uv, col) {
+  const c = Math.cos(yaw), s = Math.sin(yaw)
+  for (const [face, , light, corners] of FACES) {
+    const pts = corners.map(k => { const lx = ox + (k[0] - 0.5) * w, lz = (k[2] - 0.5) * d; return [x + lx * c + lz * s, y + k[1] * h, z - lx * s + lz * c] })
+    const r = face === 'north' && uv.face ? uv.face : uv.other
+    quad(out, pts, ...r, col.map(v => v * light))
+  }
+}
+function buildMobs () {
+  const out = [], [ox, oy, oz] = world.origin
+  for (const e of state.entities) {
+    const x = e.pos[0] - ox, y = e.pos[1] - oy, z = e.pos[2] - oz, white = [4, 4, 12, 12]
+    if (e.player && skinReady) {
+      const part = (px, py, pw, ph) => ({ face: [448 + px, 448 + py, 448 + px + pw, 448 + py + ph], other: [448 + px, 448 + py, 448 + px + pw, 448 + py + ph] })
+      const W = [1, 1, 1], yaw = e.yaw
+      box(out, x, y + 1.35, z, 0.47, 0.47, 0.47, yaw, 0, { face: part(8, 8, 8, 8).face, other: part(0, 8, 8, 8).face }, W)
+      box(out, x, y + 0.68, z, 0.47, 0.68, 0.24, yaw, 0, part(20, 20, 8, 12), W)
+      for (const side of [-0.353, 0.353]) box(out, x, y + 0.68, z, 0.235, 0.68, 0.24, yaw, side, part(44, 20, 4, 12), W)
+      for (const side of [-0.118, 0.118]) box(out, x, y, z, 0.235, 0.68, 0.24, yaw, side, part(4, 20, 4, 12), W)
+    } else {
+      const col = e.item ? [0.95, 0.85, 0.4] : /zombie|husk|creeper|drowned/.test(e.name) ? [0.3, 0.55, 0.3] : /skeleton|stray/.test(e.name) ? [0.75, 0.75, 0.75] : /spider|enderman/.test(e.name) ? [0.2, 0.15, 0.2] : [0.6, 0.45, 0.35]
+      const h = e.item ? 0.25 : e.h, w = e.item ? 0.25 : e.w
+      box(out, x, y, z, w, h, w, e.yaw, 0, { other: white }, col)
+    }
+  }
+  upload(mobs, out)
+}
+
+// ---------- HUD: the real hotbar, hearts, hunger and crosshair
+const icons = {}
+function icon (name) {
+  if (name in icons) return icons[name]
+  icons[name] = null
+  image('items/' + name, i => { icons[name] = i }, () => image('blocks/' + name, i => { icons[name] = i }, () => image('blocks/' + name + '_front', i => { icons[name] = i })))
+  return null
+}
+const ui = {}
+for (const n of ['hotbar', 'hotbar_selection', 'crosshair', 'heart/container', 'heart/full', 'heart/half', 'food_empty', 'food_full', 'food_half', 'experience_bar_background', 'experience_bar_progress']) image('gui/sprites/hud/' + n, i => { ui[n] = i })
+const hud = $('hud').getContext('2d')
+let K = 2
+function drawHud () {
+  const W = $('hud').width, H = $('hud').height
+  hud.clearRect(0, 0, W, H); hud.imageSmoothingEnabled = false
+  const put = (i, x, y, w, h) => i && hud.drawImage(i, x, y, (w || i.width) * K, (h || i.height) * K)
+  put(ui.crosshair, W / 2 - 7.5 * K, H / 2 - 7.5 * K)
+  if (!state) return
+  const left = Math.round(W / 2 - 91 * K), top = H - 23 * K
+  put(ui.hotbar, left, top); put(ui.hotbar_selection, left + (state.slot * 20 - 1) * K, top - K)
+  hud.font = `bold ${8 * K}px monospace`; hud.textAlign = 'right'
+  state.hotbar.forEach((it, n) => {
+    if (!it) return
+    const x = left + (3 + n * 20) * K, y = top + 3 * K, img = icon(it.name)
+    if (img) hud.drawImage(img, 0, 0, 16, 16, x, y, 16 * K, 16 * K)
+    else { hud.fillStyle = '#fff'; hud.fillText(it.name.slice(0, 4), x + 16 * K, y + 10 * K) }
+    if (it.count > 1) { hud.fillStyle = '#000'; hud.fillText(it.count, x + 18 * K, y + 18 * K); hud.fillStyle = '#fff'; hud.fillText(it.count, x + 17 * K, y + 17 * K) }
+  })
+  put(ui.experience_bar_background, left, top - 7 * K)
+  if (ui.experience_bar_progress && state.xp > 0) { const w = Math.max(1, Math.round(182 * state.xp)); hud.drawImage(ui.experience_bar_progress, 0, 0, w, 5, left, top - 7 * K, w * K, 5 * K) }
+  if (state.level) { hud.textAlign = 'center'; hud.fillStyle = '#80ff20'; hud.fillText(state.level, W / 2, top - 9 * K) }
+  for (let i = 0; i < 10; i++) {
+    const hx = left + i * 8 * K, fx = left + (182 - 9 - i * 8) * K, y = top - 17 * K
+    put(ui['heart/container'], hx, y); put(state.health >= i * 2 + 2 ? ui['heart/full'] : state.health > i * 2 ? ui['heart/half'] : null, hx, y)
+    put(ui.food_empty, fx, y); put(state.food >= i * 2 + 2 ? ui.food_full : state.food > i * 2 ? ui.food_half : null, fx, y)
+  }
+  const held = state.hotbar[state.slot] && icon(state.hotbar[state.slot].name)
+  if (held) { hud.save(); hud.translate(W * 0.8, H - 40 * K); hud.rotate(-0.2); hud.drawImage(held, 0, 0, 16, 16, -32 * K, -48 * K, 64 * K, 64 * K); hud.restore() }
+  // name tags
+  if (!world) return
+  const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch)
+  hud.textAlign = 'center'; hud.fillStyle = '#fff'; hud.font = `${6 * K}px monospace`
+  for (const e of state.entities) {
+    if (!e.player) continue
+    const rx = e.pos[0] - cam.pos[0], ry = e.pos[1] + e.h + 0.3 - cam.pos[1] - 1.62, rz = e.pos[2] - cam.pos[2]
+    const x = rx * cy - rz * sy, z0 = -rx * sy - rz * cy, y = ry * cp - z0 * sp, z = z0 * cp + ry * sp
+    if (z > 0.5) hud.fillText(e.name, W / 2 + x * 1.43 / z * H / 2, H / 2 - y * 1.43 / z * H / 2)
+  }
+}
+
+// ---------- main loop
+const cam = { pos: null, yaw: 0, pitch: 0 }
+let turn = [0, 0], lastTurn = 0
+function resize () {
+  for (const id of ['gl', 'hud']) { $(id).width = innerWidth; $(id).height = innerHeight }
+  gl.viewport(0, 0, innerWidth, innerHeight)
+  K = Math.max(1, Math.min(3, Math.floor(innerWidth / 190)))
+}
+onresize = resize; resize()
+function frame () {
+  requestAnimationFrame(frame)
+  if (state && world) {
+    const jump = !cam.pos || Math.hypot(...state.pos.map((v, i) => v - cam.pos[i])) > 8
+    cam.pos = jump ? [...state.pos] : cam.pos.map((v, i) => v + (state.pos[i] - v) * 0.3) // smooth steps
+    if (Date.now() - lastTurn > 600) { cam.yaw = state.yaw; cam.pitch = state.pitch }
+    if (atlasDirty) { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, atlas); atlasDirty = false }
+    gl.clearColor(0.53, 0.71, 0.96, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
+    const o = world.origin
+    gl.uniform3f(uEye, cam.pos[0] - o[0], cam.pos[1] - o[1] + (state.sneak ? 1.27 : 1.62), cam.pos[2] - o[2])
+    gl.uniform2f(uRot, cam.yaw, cam.pitch); gl.uniform1f(uAspect, innerWidth / innerHeight)
+    gl.uniform1f(uAlpha, 1); draw(solid); draw(mobs)
+    gl.enable(gl.BLEND); gl.depthMask(false); gl.uniform1f(uAlpha, 0.65); draw(liquid); gl.depthMask(true); gl.disable(gl.BLEND)
+  }
+  drawHud()
+}
+async function loop (path, delay, use) {
   try {
-    const res = await fetch('/state', { headers: { 'x-password': pw } })
-    if (res.status === 401) { sessionStorage.removeItem('pw'); pw = prompt('Wrong password, try again'); sessionStorage.setItem('pw', pw) }
-    else if (res.ok) {
-      s = await res.json(); yaw = s.yaw; pitch = s.pitch; draw()
-      $('info').textContent = `❤ ${Math.round(s.health)}  🍗 ${s.food}  ${s.manual ? 'YOU are playing' : 'autopilot: ' + s.task}`
-      $('bar').innerHTML = ''
-      s.hotbar.forEach((item, i) => { const b = document.createElement('button'); b.textContent = `${i + 1} ${item ? item.replace(/_/g, ' ') : '-'}`; if (i === s.slot) b.className = 'on'; b.onclick = () => act({ type: 'slot', slot: i }); $('bar').appendChild(b) })
-    } else $('info').textContent = await res.text()
+    const res = await api(path)
+    if (res.status === 401) { pw = prompt('Wrong password, try again') || ''; sessionStorage.setItem('pw', pw) }
+    else if (res.ok) use(await res.json())
+    else $('info').textContent = await res.text()
   } catch { $('info').textContent = 'cannot reach the bot' }
-  setTimeout(poll, 250)
+  setTimeout(() => loop(path, delay, use), delay)
 }
+fetch(RAW + 'blocks_models.json').then(r => r.json()).then(m => { models = m; if (world) build() }).catch(() => { $('log').textContent = 'textures could not load, check your internet' })
+loop('/world', 700, w => { world = w; build(); if (state) buildMobs() })
+loop('/state', 100, s => {
+  state = s
+  $('info').textContent = s.manual ? 'YOU are playing' : 'bot: ' + s.task
+  $('log').textContent = s.chat.join('\n')
+  if (world) buildMobs()
+})
+frame()
+
+// ---------- controls
+const keys = {}
 const press = (k, down) => { if (!!keys[k] === down) return; keys[k] = down; act({ type: 'keys', keys }) }
 setInterval(() => { if (Object.values(keys).some(Boolean)) act({ type: 'keys', keys }) }, 500)
-document.querySelectorAll('[data-k]').forEach(b => {
-  b.onpointerdown = e => { b.setPointerCapture(e.pointerId); press(b.dataset.k, true) }
-  b.onpointerup = b.onpointercancel = () => press(b.dataset.k, false)
-})
-let drag = null
-cv.onpointerdown = e => { cv.setPointerCapture(e.pointerId); drag = [e.clientX, e.clientY] }
-cv.onpointerup = () => { drag = null }
-cv.onpointermove = e => { if (!drag) return; turn[0] -= (e.clientX - drag[0]) * 0.006; turn[1] -= (e.clientY - drag[1]) * 0.006; drag = [e.clientX, e.clientY] }
-setInterval(() => { if (turn[0] || turn[1]) { act({ type: 'look', yaw: turn[0], pitch: turn[1] }); yaw += turn[0]; pitch += turn[1]; turn = [0, 0]; draw() } }, 100)
-$('attack').onclick = () => act({ type: 'attack' })
-$('use').onclick = () => act({ type: 'use' })
+setInterval(() => { if (turn[0] || turn[1]) { act({ type: 'look', yaw: turn[0], pitch: turn[1] }); turn = [0, 0] } }, 80)
+function rotate (dx, dy) {
+  if (Date.now() - lastTurn > 600 && state) { cam.yaw = state.yaw; cam.pitch = state.pitch }
+  lastTurn = Date.now()
+  cam.yaw -= dx; const p = Math.max(-1.5, Math.min(1.5, cam.pitch - dy))
+  turn[0] -= dx; turn[1] += p - cam.pitch; cam.pitch = p
+}
+let attacking = null
+const attack = down => { clearInterval(attacking); if (down) { act({ type: 'attack' }); attacking = setInterval(() => act({ type: 'attack' }), 600) } }
+function hold (el, fn) {
+  el.onpointerdown = e => { e.preventDefault(); el.setPointerCapture(e.pointerId); el.classList.add('down'); fn(true) }
+  el.onpointerup = el.onpointercancel = () => { el.classList.remove('down'); fn(false) }
+}
+document.querySelectorAll('[data-k]').forEach(b => hold(b, d => press(b.dataset.k, d)))
+hold($('attack'), attack)
+hold($('use'), d => d && act({ type: 'use' }))
 $('auto').onclick = () => act({ type: 'auto' })
-$('say').onclick = () => { act({ type: 'chat', text: $('chat').value }); $('chat').value = '' }
+const chat = () => { $('chat').style.display = 'block'; $('chat').focus() }
+$('talk').onclick = chat
+$('chat').onkeydown = e => {
+  if (e.key !== 'Enter' && e.key !== 'Escape') return
+  if (e.key === 'Enter' && $('chat').value) act({ type: 'chat', text: $('chat').value })
+  $('chat').value = ''; $('chat').style.display = 'none'; $('chat').blur(); e.stopPropagation()
+}
+let drag = null
+const cv = $('gl')
+cv.oncontextmenu = e => e.preventDefault()
+cv.onpointerdown = e => {
+  if (e.pointerType === 'mouse') {
+    if (document.pointerLockElement !== cv) return cv.requestPointerLock()
+    if (e.button === 0) attack(true); else if (e.button === 2) act({ type: 'use' })
+    return
+  }
+  // tap a hotbar slot, or drag to look around
+  const left = innerWidth / 2 - 91 * K
+  if (e.clientY > innerHeight - 26 * K && e.clientX >= left && e.clientX < left + 182 * K) return act({ type: 'slot', slot: Math.floor((e.clientX - left - K) / (20 * K)) })
+  cv.setPointerCapture(e.pointerId); drag = [e.pointerId, e.clientX, e.clientY]
+}
+cv.onpointerup = cv.onpointercancel = e => { if (e.pointerType === 'mouse') attack(false); else if (drag?.[0] === e.pointerId) drag = null }
+cv.onpointermove = e => {
+  if (e.pointerType === 'mouse') { if (document.pointerLockElement === cv) rotate(e.movementX * 0.0025, e.movementY * 0.0025) } else if (drag?.[0] === e.pointerId) { rotate((e.clientX - drag[1]) * 0.006, (e.clientY - drag[2]) * 0.006); drag = [e.pointerId, e.clientX, e.clientY] }
+}
+onwheel = e => state && act({ type: 'slot', slot: (state.slot + Math.sign(e.deltaY) + 9) % 9 })
 const MAP = { w: 'forward', s: 'back', a: 'left', d: 'right', ' ': 'jump', shift: 'sneak', control: 'sprint' }
-onkeydown = e => { if (e.target.id === 'chat') return; const k = e.key.toLowerCase(); if (MAP[k]) { e.preventDefault(); press(MAP[k], true) } if (k === 'f') $('attack').onclick(); if (k === 'r') $('use').onclick(); if (k >= '1' && k <= '9') act({ type: 'slot', slot: k - 1 }) }
+onkeydown = e => {
+  if (e.target.id === 'chat') return
+  const k = e.key.toLowerCase()
+  if (MAP[k]) { e.preventDefault(); press(MAP[k], true) }
+  if (k === 't' || k === '/') { e.preventDefault(); chat(); if (k === '/') $('chat').value = '/' }
+  if (k >= '1' && k <= '9') act({ type: 'slot', slot: k - 1 })
+}
 onkeyup = e => { const k = e.key.toLowerCase(); if (MAP[k]) press(MAP[k], false) }
-poll()
+onblur = () => { for (const k of Object.keys(keys)) press(k, false); attack(false) }
 </script>

@@ -8,7 +8,7 @@ module.exports = (bot, ctx) => {
   const done = []
   let busy = false
   async function think () {
-    if (busy || !bot.entity || ctx.combat.target) return
+    if (busy || !bot.entity || ctx.afk || ctx.combat.target) return
     busy = true
     const state = `health ${Math.round(bot.health)}, food ${bot.food}, height ${Math.round(bot.entity.position.y)}, ` +
       `time ${bot.time.isDay ? 'day' : 'night'}, doing: ${ctx.current}, inventory: ${ctx.inv.items().map(i => `${i.name} ${i.count}`).join(', ') || 'empty'}, ` +
