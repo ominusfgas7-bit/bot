@@ -4,6 +4,7 @@ const fs = require('fs')
 const path = require('path')
 const { log } = require('../util')
 const drive = require('./driveBackup')
+const prior = require('./priorKnowledge')
 
 const DIR = path.join(__dirname, '../../data')
 const DATA = path.join(DIR, 'fights.jsonl')
@@ -65,7 +66,11 @@ function attach (bot, ctx) {
   let net = null, last = null, training = false, fresh = 0, lastSwing = 0, landed = 0
   let total = load().length
   log('learn', `${total} fight moves saved (first training at ${MIN_SAMPLES})`)
-  try { net = JSON.parse(fs.readFileSync(MODEL, 'utf8')); log('learn', 'model loaded') } catch {}
+  try { net = JSON.parse(fs.readFileSync(MODEL, 'utf8')) } catch {}
+  if (net?.prior) log('learn', 'model loaded')
+  else { // nothing yet (or one from before the built-in knowledge): start from the pretrained net
+    try { net = require('./pretrained.json'); log('learn', 'starting with the built-in PvP training') } catch {}
+  }
 
   bot.on('entityHurt', e => { if (last && e === last.target && Date.now() - lastSwing < 500) { landed++; lastSwing = 0 } })
   ctx.noteSwing = () => { lastSwing = Date.now() }
@@ -112,8 +117,8 @@ function attach (bot, ctx) {
     training = true
     try {
       log('learn', `training on ${samples.length} moves`)
-      const result = await train(samples, net ? JSON.parse(JSON.stringify(net)) : undefined)
-      net = result.net; fresh = 0
+      const result = await train(samples.concat(prior.samples(3000)), net ? JSON.parse(JSON.stringify(net)) : undefined)
+      net = result.net; net.prior = true; fresh = 0
       fs.writeFileSync(MODEL, JSON.stringify(net))
       // keep the file from growing forever
       fs.writeFileSync(DATA, samples.map(x => JSON.stringify(x)).join('\n') + '\n')
