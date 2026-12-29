@@ -36,10 +36,10 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   if (text === '.status') return status()
   if (text.startsWith('.bot')) {
     const [, what, which] = text.split(/\s+/)
-    if (what === 'use') return log('console', fleet.use(which) ? `now using ${fleet.selected().name}` : 'no such bot, use 1 to 10')
-    if ((what !== 'start' && what !== 'stop') || !which) return log('console', 'use: .bot start|stop <1-10 or all>  or  .bot use <1-10>')
+    if (what === 'use') return log('console', fleet.use(which) ? `now using ${fleet.selected().name}` : 'no such bot, use 1 to 40')
+    if ((what !== 'start' && what !== 'stop') || !which) return log('console', 'use: .bot start|stop <1-40 or all>  or  .bot use <1-40>')
     const list = what === 'start' ? fleet.startBot(which) : fleet.stopBot(which)
-    if (!list.length) return log('console', 'no such bot, use 1 to 10 or all')
+    if (!list.length) return log('console', 'no such bot, use 1 to 40 or all')
     return log('console', `${what === 'start' ? (which === 'all' ? 'queued to join' : 'joining now') : 'stopped'}: ${list.map(s => s.name).join(', ')}`)
   }
   if (text.startsWith('.googleclient ')) {

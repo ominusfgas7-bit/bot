@@ -1,4 +1,4 @@
-// runs up to 10 bots. Bot 1 is the full bot (modes), the others only stand there (AFK).
+// runs up to 40 bots. Bot 1 is the full bot (modes), the others only stand there (AFK).
 // Joins are one at a time, in random order, with a random gap.
 const fs = require('fs')
 const path = require('path')
@@ -8,17 +8,25 @@ const { log, rand } = require('./util')
 const ROOT = path.join(__dirname, '..')
 const LIST = path.join(ROOT, 'bots.json') // yours to edit, updates never overwrite it
 const MEMORY = path.join(ROOT, 'data/fleet.json') // stops and 24h waits survive restarts
+const MAX = 40
 const T = { gapMin: 30000, gapMax: 300000, retry: 30000, stable: 60000, rest: 24 * 3600000, tries: 3, tick: 5000 }
 
 const read = (file, fallback) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) } catch { return fallback } }
 let slots = [], server = null, makeMain = null, chosen = 1, nextJoin = 0, timer = null
 
 function loadList (mainName) {
-  if (!fs.existsSync(LIST)) {
-    const list = Array.from({ length: 10 }, (_, i) => ({ name: i ? `SoldanBot${i + 1}` : mainName, enabled: i === 0, password: '', proxy: '' }))
-    fs.writeFileSync(LIST, '[\n' + list.map(b => '  ' + JSON.stringify(b)).join(',\n') + '\n]\n')
-  }
-  try { return JSON.parse(fs.readFileSync(LIST, 'utf8')).slice(0, 10) } catch (e) {
+  const line = i => ({ name: i ? `SoldanBot${i + 1}` : mainName, enabled: i === 0, password: '', proxy: '' })
+  const write = list => fs.writeFileSync(LIST, '[\n' + list.map(b => '  ' + JSON.stringify(b)).join(',\n') + '\n]\n')
+  if (!fs.existsSync(LIST)) write(Array.from({ length: MAX }, (_, i) => line(i)))
+  try {
+    const list = JSON.parse(fs.readFileSync(LIST, 'utf8')).slice(0, MAX)
+    if (list.length < MAX) { // an older, shorter file: add the new lines, switched off
+      const taken = new Set(list.map(b => String(b.name).toLowerCase()))
+      for (let i = 1; list.length < MAX; i++) if (!taken.has(line(i).name.toLowerCase())) list.push(line(i))
+      write(list)
+    }
+    return list
+  } catch (e) {
     log('console', 'bots.json has a mistake, only bot 1 will run: ' + e.message)
     return [{ name: mainName, enabled: true }]
   }
