@@ -42,7 +42,6 @@ module.exports = (bot, ctx) => {
     if (bot.food <= 6 && food.supply() === 0 && Date.now() - lastHungry > 120000) {
       lastHungry = Date.now()
       log('food', 'starving and no food: throw me some bread')
-      bot.chat('im starving, anyone got food?')
     }
     if (bot.health < 8) ctx.task('healing up')
     if (food.supply() < 4 && await food.hunt()) return ctx.task('hunting for food')

@@ -1,6 +1,6 @@
 const mineflayer = require('mineflayer')
 const cfg = require('./config.json')
-const { log, rand } = require('./util')
+const { log } = require('./util')
 const stats = require('./memory/combatStatistics')
 
 // env vars override config.json so you never need to commit your server address
@@ -60,7 +60,6 @@ function start () {
     ctx.jobs = require('./extras/jobs')(bot, ctx)
     ctx.human = require('./extras/human')(bot, ctx)
     ctx.plus = require('./extras/survivalPlus')(bot, ctx)
-    require('./aiChat')(bot, ctx)
     // with an API key: LLM. Without: the built-in offline brain
     const ai = require('./aiChat').settings()
     if (ai.key && ai.model) require('./extras/aiBrain')(bot, ctx)
@@ -96,11 +95,9 @@ function start () {
     if (cmd === '!status') {
       bot.chat(`hp ${Math.round(bot.health)} food ${bot.food} W${stats.stats.wins}/L${stats.stats.losses} pick ${ctx.inv.best('pickaxe')?.name || 'none'}`)
     } else if (cmd === '!duel' && entity) {
-      bot.chat(`1v1 ${user}, gl`); ctx.combat.engage(entity, 'duel')
+      ctx.combat.engage(entity, 'duel')
     } else if (cmd === '!gg') {
-      if (ctx.combat.target?.username === user) { ctx.combat.end(); bot.chat('gg') }
-    } else if (/^(hi|hello|yo|hey)\b/.test(cmd)) {
-      setTimeout(() => bot.chat(`yo ${user}`), rand(1200, 3000))
+      if (ctx.combat.target?.username === user) ctx.combat.end()
     } else if (owner && cmd === '!stop') {
       bot.chat(brain.pause() ? 'ok chilling' : 'back to grinding')
     } else if (owner && /^!(mine|house|cancel)\b/.test(cmd)) {

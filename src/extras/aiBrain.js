@@ -21,7 +21,7 @@ module.exports = (bot, ctx) => {
           model,
           max_tokens: 40,
           messages: [
-            { role: 'system', content: 'You control a Minecraft survival bot. Pick the most useful next step. Answer with exactly one line: "mine <block_id> <count>", "house", "say <short friendly message>", or "none" (keeps gearing up automatically).' },
+            { role: 'system', content: 'You control a Minecraft survival bot. Pick the most useful next step. Answer with exactly one line: "mine <block_id> <count>", "house", or "none" (keeps gearing up automatically).' },
             { role: 'user', content: state }
           ]
         }),
@@ -31,8 +31,7 @@ module.exports = (bot, ctx) => {
       const answer = clean((await res.json()).choices?.[0]?.message?.content || '').replace(/^["'`]+|["'`.]+$/g, '')
       log('ai', 'decided: ' + answer)
       done.push(answer); if (done.length > 5) done.shift()
-      if (/^say /i.test(answer)) { const text = clean(answer.slice(4)); if (text) bot.chat(text) }
-      else if (/^(mine|house)\b/i.test(answer)) ctx.jobs.request(answer)
+      if (/^(mine|house)\b/i.test(answer)) ctx.jobs.request(answer)
     } catch (e) {
       log('ai', 'brain failed: ' + e.message)
     } finally { busy = false }
