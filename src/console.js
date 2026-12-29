@@ -40,7 +40,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     if ((what !== 'start' && what !== 'stop') || !which) return log('console', 'use: .bot start|stop <1-10 or all>  or  .bot use <1-10>')
     const list = what === 'start' ? fleet.startBot(which) : fleet.stopBot(which)
     if (!list.length) return log('console', 'no such bot, use 1 to 10 or all')
-    return log('console', `${what === 'start' ? 'queued to join' : 'stopped'}: ${list.map(s => s.name).join(', ')}`)
+    return log('console', `${what === 'start' ? (which === 'all' ? 'queued to join' : 'joining now') : 'stopped'}: ${list.map(s => s.name).join(', ')}`)
   }
   if (text.startsWith('.googleclient ')) {
     const [, id, secret] = text.split(/\s+/)

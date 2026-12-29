@@ -114,6 +114,9 @@ function startBot (which) {
   for (const s of list) {
     s.stopped = false; s.rested = false; s.fails = 0; s.until = 0; s.readyAt = 0
     if (!s.bot) s.status = 'waiting'
+    if (!s.bot && which !== 'all') { // asked for by number: no queue, join now
+      try { join(s) } catch (e) { s.status = 'waiting'; s.readyAt = Date.now() + T.retry; log('console', `${s.name}: ${e.message}`) }
+    }
   }
   if (list.length) remember()
   return list
