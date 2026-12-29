@@ -15,7 +15,7 @@ let slots = [], server = null, makeMain = null, chosen = 1, nextJoin = 0, timer 
 
 function loadList (mainName) {
   if (!fs.existsSync(LIST)) {
-    const list = Array.from({ length: 10 }, (_, i) => ({ name: i ? `SoldanBot${i + 1}` : mainName, enabled: i === 0 }))
+    const list = Array.from({ length: 10 }, (_, i) => ({ name: i ? `SoldanBot${i + 1}` : mainName, enabled: i === 0, proxy: '' }))
     fs.writeFileSync(LIST, '[\n' + list.map(b => '  ' + JSON.stringify(b)).join(',\n') + '\n]\n')
   }
   try { return JSON.parse(fs.readFileSync(LIST, 'utf8')).slice(0, 10) } catch (e) {
@@ -41,7 +41,9 @@ function idle (options) {
 function join (s) {
   s.status = 'joining'
   let spawned = 0
-  const made = s.id === 1 ? makeMain({ ...server, username: s.name }) : idle({ ...server, username: s.name })
+  const options = { ...server, username: s.name }
+  if (s.proxy) options.connect = require('./proxy')(s.proxy, server)
+  const made = s.id === 1 ? makeMain(options) : idle(options)
   s.bot = made.bot; s.ctx = made.ctx
   const bot = s.bot
   bot.once('spawn', () => { spawned = Date.now(); s.status = 'online'; log('fleet', `${s.name} is in`) })
@@ -84,7 +86,7 @@ function tick () {
   if (!ready.length) return
   const s = ready[Math.floor(Math.random() * ready.length)]
   nextJoin = now + rand(T.gapMin, T.gapMax)
-  try { join(s) } catch (e) { s.status = 'waiting'; s.readyAt = now + T.retry; log('fleet', `${s.name}: ${e.message}`) }
+  try { join(s) } catch (e) { s.status = 'waiting'; s.readyAt = now + T.retry; log('console', `${s.name}: ${e.message}`) }
 }
 
 function start (serverOptions, main) {
@@ -92,7 +94,7 @@ function start (serverOptions, main) {
   const memory = read(MEMORY, {})
   slots = loadList(server.username).map((b, i) => {
     const old = memory[b.name] || {}
-    const s = { id: i + 1, name: String(b.name).slice(0, 16), enabled: !!b.enabled, stopped: !!old.stopped, rested: !!old.rested, until: old.until || 0, fails: 0, chat: [], bot: null, ctx: null }
+    const s = { id: i + 1, name: String(b.name).slice(0, 16), enabled: !!b.enabled, proxy: b.proxy || '', stopped: !!old.stopped, rested: !!old.rested, until: old.until || 0, fails: 0, chat: [], bot: null, ctx: null }
     s.readyAt = s.until
     s.status = s.stopped ? 'stopped' : s.enabled ? 'waiting' : 'off'
     return s
@@ -132,7 +134,7 @@ function use (id) {
 function describe (s) {
   const wait = s.status === 'waiting' && s.readyAt - Date.now() > 60000 ? ` (again in ${Math.ceil((s.readyAt - Date.now()) / 3600000)}h)` : ''
   const at = s.bot?.entity ? ` hp ${Math.round(s.bot.health)} at ${s.bot.entity.position.floored()}` : ''
-  return `${s.id === chosen ? '>' : ' '} ${s.id}. ${s.name}: ${s.status}${wait}${at}`
+  return `${s.id === chosen ? '>' : ' '} ${s.id}. ${s.name}: ${s.status}${s.proxy ? ' (proxy)' : ''}${wait}${at}`
 }
 module.exports = {
   start, startBot, stopBot, use, describe, T,

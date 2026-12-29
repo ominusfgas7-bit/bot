@@ -43,7 +43,7 @@ function createMain (options) {
     ctx.craft = require('./survival/crafting')(bot, ctx)
     ctx.food = require('./survival/foodManagement')(bot, ctx)
     ctx.shelter = require('./survival/shelter')(bot, ctx)
-    ctx.explore = require('./navigation/exploration')(bot, ctx.nav, cfg.features.loot)
+    ctx.explore = require('./navigation/exploration')(bot, ctx.nav, cfg.features)
     ctx.gather = require('./survival/resourceGathering')(bot, ctx)
     ctx.enchant = require('./progression/enchantments')(bot, ctx)
     ctx.nether = require('./progression/netherProgression')(bot, ctx)
@@ -54,15 +54,16 @@ function createMain (options) {
     ctx.gear = require('./progression/gearProgression')(bot, ctx)
     ctx.ranged = require('./combat/rangedCombat')(bot, ctx)
     ctx.combat = require('./combat/combatEngine')(bot, ctx)
-    require('./ai/fightNet')(bot, ctx)
+    if (cfg.features.ai) require('./ai/fightNet')(bot, ctx) // self training, off unless features.ai
     brain = require('./ai/decisionEngine')(bot, ctx)
     ctx.jobs = require('./extras/jobs')(bot, ctx)
     ctx.human = require('./extras/human')(bot, ctx)
     ctx.plus = require('./extras/survivalPlus')(bot, ctx)
-    // with an API key: LLM. Without: the built-in offline brain
-    const ai = require('./aiChat').settings()
-    if (ai.key && ai.model) require('./extras/aiBrain')(bot, ctx)
-    else require('./extras/localBrain')(bot, ctx)
+    if (cfg.features.ai) { // job picking "AI": an LLM with an API key, otherwise the built-in rules
+      const ai = require('./aiChat').settings()
+      if (ai.key && ai.model) require('./extras/aiBrain')(bot, ctx)
+      else require('./extras/localBrain')(bot, ctx)
+    }
   })
 
   // self defence: only target a player who swung right next to us as we got hurt
@@ -128,7 +129,7 @@ function start () {
 // the bots only join once a Google Drive works (turn off with features.requireDrive: false)
 async function gate () {
   require('./console')
-  if (cfg.features.requireDrive === false) return start()
+  if (!cfg.features.ai || cfg.features.requireDrive === false) return start() // the drive only stores AI training
   const drive = require('./ai/driveBackup')
   const google = require('./ai/googleLogin')
   while (!await drive.check()) {

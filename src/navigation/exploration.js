@@ -1,8 +1,10 @@
 const { rand, log } = require('../util')
 const { state, remember, isDangerous } = require('../memory/stateManager')
 
-module.exports = (bot, nav, allowLoot) => {
+module.exports = (bot, nav, features) => {
+  const allowLoot = features.loot
   async function wander () {
+    if (!features.explore) return new Promise(resolve => setTimeout(resolve, 3000)) // exploring is off: stay around here
     const p = bot.entity.position
     let target
     for (let i = 0; i < 12; i++) {

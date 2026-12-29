@@ -1,12 +1,15 @@
 const { pathfinder, Movements, goals } = require('mineflayer-pathfinder')
 const { Vec3 } = require('vec3')
 
+const features = require('../config.json').features
+
 module.exports = bot => {
   bot.loadPlugin(pathfinder)
+  const sprint = features.sprint !== false // players run; set features.sprint false if the server pulls the bot back
   const setup = () => {
     const m = new Movements(bot)
     m.canDig = true
-    m.allowSprinting = false // sprint-jumping paths get pulled back by servers
+    m.allowSprinting = sprint
     m.maxDropDown = 3
     m.allowParkour = false
     m.allow1by1towers = false
@@ -14,7 +17,7 @@ module.exports = bot => {
     bot.pathfinder.setMovements(m)
     bot.pathfinder.thinkTimeout = 10000
   }
-  const calm = () => { if (bot.pathfinder.movements) bot.pathfinder.movements.allowSprinting = false }
+  const calm = () => { if (bot.pathfinder.movements) bot.pathfinder.movements.allowSprinting = sprint }
   const go = (pos, range = 1) => (calm(), bot.pathfinder.goto(new goals.GoalNear(pos.x, pos.y, pos.z, range)))
   const stop = () => { bot.pathfinder.setGoal(null); bot.clearControlStates() }
   const flee = from => {
