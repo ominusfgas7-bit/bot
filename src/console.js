@@ -4,13 +4,13 @@ const path = require('path')
 const readline = require('readline')
 const { log } = require('./util')
 const { state, save } = require('./memory/stateManager')
+const modes = require('./modes')
 
 let bot = null, ctx = null
-let practice = 0 // pvp practice radius, 0 = off. Survives reconnects, not restarts
 
 readline.createInterface({ input: process.stdin }).on('line', line => {
   const text = line.trim()
-  if (!text) return
+  if (!text || modes.command(text)) return
   if (text.startsWith('.googleclient ')) {
     const [, id, secret] = text.split(/\s+/)
     if (!secret) return log('console', 'use: .googleclient <client-id> <client-secret>')
@@ -65,9 +65,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   if (text.startsWith('.practice')) {
     const [, mode, radius] = text.split(/\s+/)
     if (mode !== 'pvp' && mode !== 'off') return log('console', 'use: .practice pvp [radius]  or  .practice off')
-    practice = ctx.practice = mode === 'pvp' ? Math.min(Math.max(Number(radius) || 100, 3), 128) : 0
-    ctx.combat.end(); ctx.interrupt(); bot.clearControlStates()
-    return log('console', practice ? `pvp practice on: attacking any player within ${practice} blocks` : 'practice off, back to normal')
+    return modes.set(mode === 'pvp' ? 'practice' : 'survival', Math.min(Math.max(Number(radius) || 100, 3), 128))
   }
   if (text === '.status') return status()
   if (text === '.resetlogin') { delete state.password; save(); return log('console', 'saved password deleted') }
@@ -88,7 +86,7 @@ setInterval(status, 15000)
 
 module.exports = (newBot, newCtx) => {
   bot = newBot; ctx = newCtx
-  ctx.practice = practice
+  modes.attach(bot, ctx)
   // prints only when the task changes
   ctx.task = name => { if (ctx.current !== name) { ctx.current = name; log('task', name) } }
   bot.on('messagestr', (message, position) => { if (position !== 'game_info' && message.trim()) log('chat', message) })

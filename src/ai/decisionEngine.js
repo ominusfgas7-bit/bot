@@ -78,11 +78,11 @@ module.exports = (bot, ctx) => {
     while (alive) {
       await sleep(rand(200, 600))
       if (!bot.entity || ctx.manual || paused || following || fleeing || Date.now() < holdUntil || ctx.combat.target || bot.isSleeping) continue
-      if (ctx.practice) { // no chores: just stay geared and fed, and wait
+      if (ctx.practice || ctx.afk) { // no chores: just stay geared and fed, and wait
         try {
           await ctx.equip.armor(); await ctx.equip.offhand(); await ctx.equip.weapon()
           if (bot.food < 18) await ctx.food.eat()
-          ctx.task('pvp practice, waiting for a player')
+          ctx.task(ctx.practice ? 'pvp practice, waiting for a player' : 'afk')
         } catch (e) { log.debug('ai', e.stack) }
         continue
       }
