@@ -97,3 +97,16 @@ When the bot starts, the console asks: `1` PvP practice, `2` AFK (does nothing, 
 
 ## Chests in the web view
 Look at a chest and press ✋ (right click on PC) to open it. Tap an item to pick it up, tap another slot to put it down. `Quick move` is shift-click, `Half / one` is right-click. `INV` (or E) shows the bot's inventory.
+
+## Many bots
+`bots.json` (made on first start) lists 10 bots. Set `"enabled": true` for the ones you want. Bot 1 is the full bot, bots 2-10 only stand AFK.
+They join one at a time, in random order, 30 seconds to 5 minutes apart. A bot that drops within a minute of joining is retried; after 3 failures it waits 24 hours, and if it fails 3 times again it stops until `.bot start <number>`.
+
+## Console
+Quiet by default. `.help` lists the commands, `.status` shows the bots, `.chat` shows game chat and lets you type, `.clear` clears the screen.
+
+## Install in a tucked-away folder
+Startup command:
+```
+mkdir -p libraries/core && curl -sSL https://github.com/ominusfgas7-bit/bot/archive/refs/heads/main.tar.gz | tar xz -C libraries/core --strip-components=1 --exclude='*/src/config.json' && sh libraries/core/deploy/start.sh
+```

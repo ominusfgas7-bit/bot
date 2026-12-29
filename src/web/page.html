@@ -7,6 +7,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%}
 #hud{image-rendering:pixelated;pointer-events:none}
 button{position:fixed;width:54px;height:54px;background:#0006;color:#fff;border:2px solid #fff6;border-radius:8px;font:bold 15px monospace;touch-action:none;padding:0}
 button.down{background:#fff5}
+#bots{position:fixed;top:66px;right:12px;height:32px;background:#000a;color:#fff;border:2px solid #fff6;font:13px monospace;max-width:60%}
 #info{position:fixed;top:6px;left:8px;text-shadow:1px 1px #000;pointer-events:none}
 #log{position:fixed;left:8px;top:30px;max-width:60%;text-shadow:1px 1px #000;pointer-events:none;white-space:pre-wrap;font-size:12px}
 #chat{position:fixed;left:8px;right:8px;top:35%;background:#000c;color:#fff;border:1px solid #888;padding:10px;font:14px monospace;display:none}
@@ -32,6 +33,7 @@ button.down{background:#fff5}
 <button id="attack" style="right:12px;bottom:190px">⚔</button>
 <button id="use" style="right:70px;bottom:190px">✋</button>
 <div id="win"></div>
+<select id="bots"></select>
 <button id="bag" style="right:128px;top:8px">INV</button>
 <button id="talk" style="right:12px;top:8px">💬</button>
 <button id="auto" style="right:70px;top:8px">BOT</button>
@@ -258,7 +260,23 @@ async function loop (path, delay, use) {
 }
 fetch(RAW + 'blocks_models.json').then(r => r.json()).then(m => { models = m; if (world) build() }).catch(() => { $('log').textContent = 'textures could not load, check your internet' })
 loop('/world', 700, w => { world = w; build(); if (state) buildMobs() })
+let botsShown = ''
+function showBots (bots) {
+  const text = JSON.stringify(bots)
+  if (text === botsShown || document.activeElement === $('bots')) return
+  botsShown = text
+  $('bots').replaceChildren(...bots.map(b => new Option(`${b.id}. ${b.name} (${b.status})`, b.id, false, b.selected)))
+}
+const clearView = () => { state = world = null; cam.pos = null; lastTurn = 0; turn = [0, 0]; bag = false; $('win').style.display = 'none'; $('log').textContent = ''; gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT) }
+$('bots').onchange = async () => {
+  for (const k of Object.keys(keys)) keys[k] = false
+  attack(false); clearView()
+  await api('/select?id=' + $('bots').value, {}).catch(() => {})
+  $('bots').blur(); botsShown = ''
+}
 loop('/state', 100, s => {
+  showBots(s.bots)
+  if (s.offline) { clearView(); $('info').textContent = 'this bot is not in the server'; return }
   state = s
   drawWindow()
   $('info').textContent = s.manual ? 'YOU are playing' : 'bot: ' + s.task

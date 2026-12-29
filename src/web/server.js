@@ -8,14 +8,14 @@ const { log } = require('../util')
 const CONFIG = path.join(__dirname, '../../data/web.json')
 const R = 20, DOWN = 8, UP = 12 // size of the world slice sent to the browser
 let bot = null, ctx = null, server = null, lastSeen = 0, lastInput = 0, fails = [], cache = null
-const chat = [] // last few chat lines, shown on the page
+const fleet = require('../fleet')
 
 const password = () => { try { return JSON.parse(fs.readFileSync(CONFIG, 'utf8')).password } catch { return null } }
 
 function release () {
   if (!ctx?.manual) return
   ctx.manual = false
-  if (bot?.currentWindow) bot.closeWindow(bot.currentWindow)
+  try { if (bot?.currentWindow) bot.closeWindow(bot.currentWindow) } catch {} // it may have just left
   bot?.clearControlStates()
   log('web', 'bot is back on autopilot')
 }
@@ -26,6 +26,14 @@ function takeOver () {
   ctx.manual = true
   log('web', 'manual control from the browser')
 }
+// follow whichever bot is selected (or has just reconnected)
+function follow () {
+  const s = fleet.selected()
+  if (s?.bot === bot) return
+  release()
+  bot = s?.bot || null; ctx = s?.ctx || null; cache = null
+}
+const botList = () => fleet.list().map(s => ({ id: s.id, name: s.name, status: s.status, selected: s === fleet.selected() }))
 // the blocks around the bot, with their real shapes (slabs, stairs...)
 function world () {
   if (cache && Date.now() - cache.time < 600) return cache.data
@@ -65,7 +73,7 @@ function snapshot () {
   return {
     pos: [me.x, me.y, me.z], yaw: bot.entity.yaw, pitch: bot.entity.pitch, health: bot.health, food: bot.food,
     level: bot.experience?.level || 0, xp: bot.experience?.progress || 0, sneak: !!bot.getControlState('sneak'),
-    manual: !!ctx.manual, task: ctx.current || '', slot: bot.quickBarSlot, chat, window: windowView(),
+    manual: !!ctx.manual, task: ctx.current || '', slot: bot.quickBarSlot, chat: fleet.selected().chat, window: windowView(), bots: botList(),
     hotbar: bot.inventory.slots.slice(36, 45).map(i => i && { name: i.name, count: i.count }),
     entities: Object.values(bot.entities).filter(e => e !== bot.entity && e.position.distanceTo(me) < R)
       .map(e => ({ name: e.username || e.name, player: e.type === 'player', item: e.name === 'item', h: e.height || 1.8, w: e.width || 0.6, yaw: e.yaw, pos: [e.position.x, e.position.y, e.position.z] }))
@@ -123,8 +131,19 @@ function handler (req, res) {
   fails = fails.filter(t => Date.now() - t < 60000)
   if (fails.length >= 10) return send(429, 'text/plain', 'too many wrong passwords, wait a minute')
   if (!password() || req.headers['x-password'] !== password()) { fails.push(Date.now()); return send(401, 'text/plain', 'wrong password') }
-  if (!bot?.entity) return send(503, 'text/plain', 'bot is not in the server')
+  follow()
   lastSeen = Date.now()
+  // choosing a bot works even while the current one is offline
+  if (url.pathname === '/select' && req.method === 'POST') {
+    release()
+    fleet.use(url.searchParams.get('id'))
+    follow()
+    return send(200, 'text/plain', 'ok')
+  }
+  if (!bot?.entity) {
+    if (url.pathname === '/state') return send(200, 'application/json', JSON.stringify({ offline: true, bots: botList() }))
+    return send(503, 'text/plain', 'this bot is not in the server')
+  }
   if (url.pathname === '/world') return send(200, 'application/json', world())
   if (url.pathname === '/state') return send(200, 'application/json', JSON.stringify(snapshot()))
   if (url.pathname === '/act' && req.method === 'POST') {
@@ -146,19 +165,11 @@ function start () {
   server.listen(port, '0.0.0.0', () => log('web', `open http://<server-ip>:${port} in your browser`))
   // stop walking if the browser goes quiet, hand back to the bot if it is closed
   setInterval(() => {
+    follow()
     if (!ctx?.manual) return
     if (Date.now() - lastInput > 1500) bot.clearControlStates()
     if (Date.now() - lastSeen > 20000) release()
   }, 500).unref()
-}
-function attach (newBot, newCtx) {
-  bot = newBot; ctx = newCtx; cache = null
-  bot.on('messagestr', (text, position) => {
-    if (position === 'game_info' || !text.trim()) return
-    chat.push(text.slice(0, 200))
-    if (chat.length > 8) chat.shift()
-  })
-  start()
 }
 function setPassword (pw) {
   fs.mkdirSync(path.dirname(CONFIG), { recursive: true })
@@ -170,4 +181,4 @@ function stop () {
   server?.close()
   server = null
 }
-module.exports = { attach, setPassword, start, stop }
+module.exports = { setPassword, start, stop }

@@ -12,10 +12,11 @@ const server = {
   version: process.env.MC_VERSION || cfg.server.version
 }
 log.setLevel(cfg.logLevel)
-let wait = 10000
+const fleet = require('./fleet')
 
-function start () {
-  const bot = mineflayer.createBot(server)
+// bot 1: the full bot. fleet.js decides when it joins
+function createMain (options) {
+  const bot = mineflayer.createBot(options)
   const ctx = { cfg }
   let brain = null
 
@@ -32,7 +33,6 @@ function start () {
 
   bot.once('spawn', async () => {
     log('bot', `spawned on ${bot.version}`)
-    wait = 10000
     await bot.waitForTicks(40).catch(() => {})
     ctx.nav.setup()
     ctx.inv = require('./inventory/inventoryManager')(bot)
@@ -55,7 +55,6 @@ function start () {
     ctx.ranged = require('./combat/rangedCombat')(bot, ctx)
     ctx.combat = require('./combat/combatEngine')(bot, ctx)
     require('./ai/fightNet')(bot, ctx)
-    require('./web/server').attach(bot, ctx)
     brain = require('./ai/decisionEngine')(bot, ctx)
     ctx.jobs = require('./extras/jobs')(bot, ctx)
     ctx.human = require('./extras/human')(bot, ctx)
@@ -113,27 +112,32 @@ function start () {
   bot.on('error', e => log('bot', 'error: ' + e.message))
   bot.once('end', () => {
     brain?.stop()
-    log('bot', `disconnected, retry in ${wait / 1000}s`)
-    setTimeout(start, wait)
-    wait = Math.min(wait * 2, 120000)
+    log('bot', 'disconnected')
   })
+  return { bot, ctx }
 }
 
 process.on('unhandledRejection', e => { log('bot', 'unhandled: ' + e.message); log.file('stack', e.stack) })
 process.on('uncaughtException', e => { log('bot', 'crash: ' + e.message); log.file('stack', e.stack); process.exit(1) })
-// the bot only joins once a Google Drive works (turn off with features.requireDrive: false)
+function start () {
+  log.all = false
+  fleet.start(server, createMain)
+  require('./web/server').start()
+  log('console', 'ready. type .help')
+}
+// the bots only join once a Google Drive works (turn off with features.requireDrive: false)
 async function gate () {
+  require('./console')
   if (cfg.features.requireDrive === false) return start()
-  require('./console') // so .login and .googleclient work before joining
   const drive = require('./ai/driveBackup')
   const google = require('./ai/googleLogin')
   while (!await drive.check()) {
-    log('drive', 'no working Google Drive, bot stays offline')
+    log.all = true // the sign-in link has to be visible
+    log('drive', 'no working Google Drive, bots stay offline')
     const account = await google.login().catch(e => { log('drive', 'login failed: ' + e.message); return null })
     if (account) drive.addAccount(account)
     else await new Promise(resolve => setTimeout(resolve, 30000))
   }
-  log('drive', 'Google Drive ok, joining')
   start()
 }
 gate()

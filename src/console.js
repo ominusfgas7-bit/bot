@@ -1,16 +1,47 @@
-// console <-> game: typed lines go to chat, server chat and bot status show in the console
+// the console: commands, and game chat once .chat is on
 const fs = require('fs')
 const path = require('path')
 const readline = require('readline')
 const { log } = require('./util')
 const { state, save } = require('./memory/stateManager')
 const modes = require('./modes')
+const fleet = require('./fleet')
 
-let bot = null, ctx = null
+const HELP = `commands:
+  .status            all bots and what they do
+  .bot start 2       start a bot (or: all)
+  .bot stop 2        stop a bot (or: all)
+  .bot use 2         which bot you type as and see on the web page
+  .chat              show game chat and allow typing. Again to lock it
+  .clear             clear this console
+  .mode 1 | 2 | 3    bot 1: pvp practice, afk, survival
+  .practice pvp 30   practice with a radius  (.practice off)
+  .mine oak_log 8    .house  .cancel   (bot 1)
+  .web <password>    turn on the web page
+  .record            compare packets with your own client  (.record off)
+  .logs              show everything, for finding problems
+  .resetlogin        forget the saved /login password
+  .drive <url> <pw>  .login  .googleclient <id> <secret>  .ai <key> <model>`
 
 readline.createInterface({ input: process.stdin }).on('line', line => {
   const text = line.trim()
   if (!text || modes.command(text)) return
+  if (text === '.help') return log('help', HELP)
+  if (text === '.clear') return process.stdout.write('\x1b[2J\x1b[3J\x1b[H')
+  if (text === '.chat') {
+    log.chat = !log.chat
+    return log('console', log.chat ? `chat on: you are typing as ${fleet.selected()?.name}. .chat to turn off` : 'chat off')
+  }
+  if (text === '.logs') { log.all = !log.all; return log('console', log.all ? 'showing everything' : 'quiet again') }
+  if (text === '.status') return status()
+  if (text.startsWith('.bot')) {
+    const [, what, which] = text.split(/\s+/)
+    if (what === 'use') return log('console', fleet.use(which) ? `now using ${fleet.selected().name}` : 'no such bot, use 1 to 10')
+    if ((what !== 'start' && what !== 'stop') || !which) return log('console', 'use: .bot start|stop <1-10 or all>  or  .bot use <1-10>')
+    const list = what === 'start' ? fleet.startBot(which) : fleet.stopBot(which)
+    if (!list.length) return log('console', 'no such bot, use 1 to 10 or all')
+    return log('console', `${what === 'start' ? 'queued to join' : 'stopped'}: ${list.map(s => s.name).join(', ')}`)
+  }
   if (text.startsWith('.googleclient ')) {
     const [, id, secret] = text.split(/\s+/)
     if (!secret) return log('console', 'use: .googleclient <client-id> <client-secret>')
@@ -61,35 +92,35 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     fs.writeFileSync(path.join(__dirname, '../data/ai.json'), JSON.stringify({ key, model }))
     return log('console', 'AI settings saved, restart the bot')
   }
-  if (!bot?.entity) return log('console', 'bot is not in the server right now')
   if (text.startsWith('.practice')) {
     const [, mode, radius] = text.split(/\s+/)
     if (mode !== 'pvp' && mode !== 'off') return log('console', 'use: .practice pvp [radius]  or  .practice off')
     return modes.set(mode === 'pvp' ? 'practice' : 'survival', Math.min(Math.max(Number(radius) || 100, 3), 128))
   }
-  if (text === '.status') return status()
   if (text === '.resetlogin') { delete state.password; save(); return log('console', 'saved password deleted') }
-  if (/^\.(mine|house|cancel)\b/.test(text)) return log('console', ctx.jobs?.request(text.slice(1)) || 'try .mine oak_log 10 or .house')
+  if (/^\.(mine|house|cancel)\b/.test(text)) return log('console', fleet.main()?.ctx?.jobs?.request(text.slice(1)) || 'bot 1 is not ready')
+  if (text.startsWith('.')) return log('console', 'unknown command, type .help')
+  if (!log.chat) return log('console', 'chat is off. Type .chat first, or .help')
+  const { bot, ctx } = fleet.selected() || {}
+  if (!bot?.entity) return log('console', 'that bot is not in the server right now')
   if (/^\/(rtp|home|spawn|tpa|tpaccept|warp|back)\b/.test(text)) ctx.hold?.(10000)
   bot.chat(text) // plain text = chat, /something = command run as the bot
 })
 
 function status () {
+  log('console', 'bots:\n' + fleet.list().filter(s => s.status !== 'off').map(fleet.describe).join('\n'))
+  const { bot, ctx } = fleet.main() || {}
   if (!bot?.entity || !ctx?.inv) return
-  const p = bot.entity.position.floored()
   const target = ctx.combat?.target
   const doing = target ? `fighting ${target.username || target.name}` : ctx.current || 'starting'
   const bag = ctx.inv.items().map(i => `${i.name}x${i.count}`).join(', ') || 'empty'
-  log('status', `${doing} | hp ${Math.round(bot.health)} food ${bot.food} | at ${p.x} ${p.y} ${p.z} | ${bag}`)
+  log('console', `bot 1: ${doing} | food ${bot.food} | ${bag}`)
 }
-setInterval(status, 15000)
 
-module.exports = (newBot, newCtx) => {
-  bot = newBot; ctx = newCtx
+module.exports = (bot, ctx) => {
   modes.attach(bot, ctx)
   // prints only when the task changes
   ctx.task = name => { if (ctx.current !== name) { ctx.current = name; log('task', name) } }
-  bot.on('messagestr', (message, position) => { if (position !== 'game_info' && message.trim()) log('chat', message) })
   const where = () => bot.entity ? String(bot.entity.position.floored()) : '?'
   let health = 20
   bot.on('death', () => log('bot', `died at ${where()}, respawning`))

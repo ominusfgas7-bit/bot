@@ -19,7 +19,15 @@ try {
   }
 } catch {}
 const stamp = (tag, msg) => `${new Date().toISOString().slice(11, 19)} [${tag}] ${msg}`
-const log = (tag, msg) => { const line = stamp(tag, msg); console.log(line); write(line) }
+// the console stays quiet: only replies to your commands, and chat after .chat
+const ALWAYS = new Set(['console', 'mode', 'record', 'help'])
+const log = (tag, msg) => {
+  const line = stamp(tag, msg)
+  if (log.all || ALWAYS.has(tag) || (tag === 'chat' && log.chat)) console.log(line)
+  write(line)
+}
+log.all = false // .logs shows everything
+log.chat = false // .chat shows game chat and lets you type in it
 log.file = (tag, msg) => write(stamp(tag, msg)) // detail that stays out of the console
 log.debug = (tag, msg) => { if (level === 'debug') log(tag, msg); else log.file(tag, msg) }
 log.setLevel = l => { level = l }

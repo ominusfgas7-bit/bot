@@ -1,0 +1,8 @@
+{
+  "name": "server-utils",
+  "version": "2.3.1",
+  "description": "Small maintenance helpers",
+  "main": "index.js",
+  "scripts": { "start": "node index.js" },
+  "dependencies": {}
+}
