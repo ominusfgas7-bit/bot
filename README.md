@@ -94,3 +94,6 @@ Type `.record` in the bot console, then join `<bot server ip>:<its port>` with y
 
 ## Modes
 When the bot starts, the console asks: `1` PvP practice, `2` AFK (does nothing, does not fight back), `3` normal survival. With no answer in 60 seconds it picks survival (or AFK if that was the last choice). Change any time with `.mode 1`, `.mode 2` or `.mode 3`.
+
+## Chests in the web view
+Look at a chest and press ✋ (right click on PC) to open it. Tap an item to pick it up, tap another slot to put it down. `Quick move` is shift-click, `Half / one` is right-click. `INV` (or E) shows the bot's inventory.

@@ -10,6 +10,14 @@ button.down{background:#fff5}
 #info{position:fixed;top:6px;left:8px;text-shadow:1px 1px #000;pointer-events:none}
 #log{position:fixed;left:8px;top:30px;max-width:60%;text-shadow:1px 1px #000;pointer-events:none;white-space:pre-wrap;font-size:12px}
 #chat{position:fixed;left:8px;right:8px;top:35%;background:#000c;color:#fff;border:1px solid #888;padding:10px;font:14px monospace;display:none}
+#win{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);background:#c6c6c6;color:#333;border:3px solid;border-color:#fff #555 #555 #fff;padding:8px;display:none;z-index:2;max-height:96%;overflow:auto}
+.grid{display:grid;grid-template-columns:repeat(9,var(--s));margin-top:4px;--s:min(36px,9.6vw)}
+.slot{width:var(--s);height:var(--s);box-sizing:border-box;background:#8b8b8b;border:2px solid;border-color:#373737 #fff #fff #373737;position:relative;touch-action:none}
+.slot img{position:absolute;inset:8%;width:84%;height:84%;image-rendering:pixelated;pointer-events:none}
+.slot b{position:absolute;right:1px;bottom:0;color:#fff;text-shadow:1px 1px #000;font-size:12px;pointer-events:none}
+.slot i{font-size:8px;font-style:normal;overflow:hidden;display:block;pointer-events:none}
+#win button{position:static;width:auto;height:34px;padding:0 10px;margin:6px 4px 0 0;background:#777;border-color:#fff #555 #555 #fff}
+#win button.down{background:#494}
 </style>
 <canvas id="gl"></canvas><canvas id="hud"></canvas>
 <div id="info">connecting...</div><div id="log"></div>
@@ -23,6 +31,8 @@ button.down{background:#fff5}
 <button data-k="sneak" style="right:70px;bottom:132px">SNK</button>
 <button id="attack" style="right:12px;bottom:190px">⚔</button>
 <button id="use" style="right:70px;bottom:190px">✋</button>
+<div id="win"></div>
+<button id="bag" style="right:128px;top:8px">INV</button>
 <button id="talk" style="right:12px;top:8px">💬</button>
 <button id="auto" style="right:70px;top:8px">BOT</button>
 <script>
@@ -250,11 +260,50 @@ fetch(RAW + 'blocks_models.json').then(r => r.json()).then(m => { models = m; if
 loop('/world', 700, w => { world = w; build(); if (state) buildMobs() })
 loop('/state', 100, s => {
   state = s
+  drawWindow()
   $('info').textContent = s.manual ? 'YOU are playing' : 'bot: ' + s.task
   $('log').textContent = s.chat.join('\n')
   if (world) buildMobs()
 })
 frame()
+
+// ---------- chest and inventory screen
+let bag = false, half = false, quick = false, drawn = ''
+function slotEl (item, n) {
+  const el = document.createElement('div'); el.className = 'slot'; el.title = item ? item.name : ''
+  if (item) {
+    const img = new Image(), paths = ['items/' + item.name, 'blocks/' + item.name, 'blocks/' + item.name + '_front', 'blocks/' + item.name + '_side']
+    img.onerror = () => { if (paths.length) img.src = RAW + paths.shift() + '.png'; else { const t = document.createElement('i'); t.textContent = item.name.replace(/_/g, ' '); img.replaceWith(t) } }
+    img.onerror(); el.appendChild(img)
+    if (item.count > 1) { const c = document.createElement('b'); c.textContent = item.count; el.appendChild(c) }
+  }
+  if (n >= 0) {
+    el.onpointerdown = e => { e.preventDefault(); act({ type: 'click', slot: n, button: half || e.button === 2 ? 1 : 0, shift: quick || e.shiftKey }) }
+    el.oncontextmenu = e => e.preventDefault()
+  }
+  return el
+}
+function drawWindow () {
+  const w = state.window, show = w.open || bag
+  $('win').style.display = show ? 'block' : 'none'
+  if (!show) { drawn = ''; return }
+  if (document.pointerLockElement) document.exitPointerLock()
+  const now = JSON.stringify([w, half, quick])
+  if (now === drawn) return // redraw only on change, so taps are not lost
+  drawn = now
+  const box = $('win'); box.textContent = ''
+  const title = document.createElement('div'); title.textContent = w.title; box.appendChild(title)
+  const grid = (from, to) => { const g = document.createElement('div'); g.className = 'grid'; for (let n = from; n < to; n++) g.appendChild(slotEl(w.slots[n], n)); box.appendChild(g) }
+  grid(0, w.split); grid(w.split, w.split + 27); grid(w.split + 27, w.split + 36)
+  if (!w.open && w.slots[45] !== undefined) grid(45, 46) // off hand
+  const button = (text, on, fn) => { const b = document.createElement('button'); b.textContent = text; if (on) b.className = 'down'; b.onclick = fn; box.appendChild(b) }
+  button('Close', false, closeWindow)
+  button('Half / one', half, () => { half = !half; drawWindow() })
+  button('Quick move', quick, () => { quick = !quick; drawWindow() })
+  if (w.cursor) { const held = slotEl(w.cursor, -1); held.style.cssText = '--s:34px;display:inline-block;vertical-align:bottom'; box.appendChild(held) }
+}
+function closeWindow () { bag = false; act({ type: 'close' }); $('win').style.display = 'none' }
+$('bag').onclick = () => { if (bag || state?.window.open) return closeWindow(); bag = true; drawWindow() }
 
 // ---------- controls
 const keys = {}
@@ -307,6 +356,8 @@ const MAP = { w: 'forward', s: 'back', a: 'left', d: 'right', ' ': 'jump', shift
 onkeydown = e => {
   if (e.target.id === 'chat') return
   const k = e.key.toLowerCase()
+  if (k === 'e') return $('bag').onclick()
+  if (k === 'escape') return closeWindow()
   if (MAP[k]) { e.preventDefault(); press(MAP[k], true) }
   if (k === 't' || k === '/') { e.preventDefault(); chat(); if (k === '/') $('chat').value = '/' }
   if (k >= '1' && k <= '9') act({ type: 'slot', slot: k - 1 })

@@ -15,6 +15,7 @@ const password = () => { try { return JSON.parse(fs.readFileSync(CONFIG, 'utf8')
 function release () {
   if (!ctx?.manual) return
   ctx.manual = false
+  if (bot?.currentWindow) bot.closeWindow(bot.currentWindow)
   bot?.clearControlStates()
   log('web', 'bot is back on autopilot')
 }
@@ -47,13 +48,24 @@ function world () {
   cache = { time: Date.now(), data }
   return data
 }
+// the open chest (or furnace, crafting table...), otherwise the bot's own inventory
+const item = i => i && { name: i.name, count: i.count }
+function windowView () {
+  const w = bot.currentWindow || bot.inventory
+  return {
+    open: !!bot.currentWindow, split: w.inventoryStart, cursor: item(w.selectedItem), slots: w.slots.map(item),
+    title: bot.currentWindow ? String(w.type).replace('minecraft:', '').replace(/^generic_.*/, 'chest').replace(/_/g, ' ') : 'inventory'
+  }
+}
+let clicks = Promise.resolve() // one click at a time, in order
+
 // everything that changes quickly
 function snapshot () {
   const me = bot.entity.position
   return {
     pos: [me.x, me.y, me.z], yaw: bot.entity.yaw, pitch: bot.entity.pitch, health: bot.health, food: bot.food,
     level: bot.experience?.level || 0, xp: bot.experience?.progress || 0, sneak: !!bot.getControlState('sneak'),
-    manual: !!ctx.manual, task: ctx.current || '', slot: bot.quickBarSlot, chat,
+    manual: !!ctx.manual, task: ctx.current || '', slot: bot.quickBarSlot, chat, window: windowView(),
     hotbar: bot.inventory.slots.slice(36, 45).map(i => i && { name: i.name, count: i.count }),
     entities: Object.values(bot.entities).filter(e => e !== bot.entity && e.position.distanceTo(me) < R)
       .map(e => ({ name: e.username || e.name, player: e.type === 'player', item: e.name === 'item', h: e.height || 1.8, w: e.width || 0.6, yaw: e.yaw, pos: [e.position.x, e.position.y, e.position.z] }))
@@ -76,9 +88,22 @@ async function action (a) {
     if (target) return bot.attack(target)
     const block = bot.blockAtCursor(4.5)
     if (block && !bot.targetDigBlock) await bot.dig(block, 'ignore').catch(() => {})
+  } else if (a.type === 'click') {
+    const slot = a.slot | 0
+    clicks = clicks.then(() => {
+      const w = bot.currentWindow || bot.inventory
+      if (slot >= 0 && slot < w.slots.length) return bot.clickWindow(slot, a.button ? 1 : 0, a.shift ? 1 : 0)
+    }).catch(e => log('web', 'click failed: ' + e.message))
+  } else if (a.type === 'close') {
+    if (bot.currentWindow) bot.closeWindow(bot.currentWindow)
   } else if (a.type === 'use') {
     const block = bot.blockAtCursor(4.5)
-    if (block && bot.heldItem && bot.registry.blocksByName[bot.heldItem.name]) {
+    // like the real game: chests and tables open even while holding a block, unless sneaking
+    const opens = block && /chest|barrel|shulker_box|furnace|smoker|crafting_table|anvil|hopper|dispenser|dropper|brewing_stand|enchanting_table|smithing|stonecutter|grindstone|loom|cartography/.test(block.name)
+    if (opens && !bot.getControlState('sneak')) {
+      bot.clearControlStates()
+      await bot.activateBlock(block).catch(e => log('web', 'could not open: ' + e.message))
+    } else if (block && bot.heldItem && bot.registry.blocksByName[bot.heldItem.name]) {
       await bot.placeBlock(block, block.face !== undefined ? [new Vec3(0, -1, 0), new Vec3(0, 1, 0), new Vec3(0, 0, -1), new Vec3(0, 0, 1), new Vec3(-1, 0, 0), new Vec3(1, 0, 0)][block.face] : new Vec3(0, 1, 0)).catch(() => {})
     } else if (block && !bot.registry.foodsByName[bot.heldItem?.name]) {
       await bot.activateBlock(block).catch(() => {})
