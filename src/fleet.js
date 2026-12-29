@@ -15,7 +15,7 @@ let slots = [], server = null, makeMain = null, chosen = 1, nextJoin = 0, timer 
 
 function loadList (mainName) {
   if (!fs.existsSync(LIST)) {
-    const list = Array.from({ length: 10 }, (_, i) => ({ name: i ? `SoldanBot${i + 1}` : mainName, enabled: i === 0, proxy: '' }))
+    const list = Array.from({ length: 10 }, (_, i) => ({ name: i ? `SoldanBot${i + 1}` : mainName, enabled: i === 0, password: '', proxy: '' }))
     fs.writeFileSync(LIST, '[\n' + list.map(b => '  ' + JSON.stringify(b)).join(',\n') + '\n]\n')
   }
   try { return JSON.parse(fs.readFileSync(LIST, 'utf8')).slice(0, 10) } catch (e) {
@@ -45,6 +45,7 @@ function join (s) {
   if (s.proxy) options.connect = require('./proxy')(s.proxy, server)
   const made = s.id === 1 ? makeMain(options) : idle(options)
   s.bot = made.bot; s.ctx = made.ctx
+  s.bot.loginPassword = s.password
   const bot = s.bot
   bot.once('spawn', () => { spawned = Date.now(); s.status = 'online'; log('fleet', `${s.name} is in`) })
   bot.on('messagestr', (text, position) => {
@@ -94,7 +95,7 @@ function start (serverOptions, main) {
   const memory = read(MEMORY, {})
   slots = loadList(server.username).map((b, i) => {
     const old = memory[b.name] || {}
-    const s = { id: i + 1, name: String(b.name).slice(0, 16), enabled: !!b.enabled, proxy: b.proxy || '', stopped: !!old.stopped, rested: !!old.rested, until: old.until || 0, fails: 0, chat: [], bot: null, ctx: null }
+    const s = { id: i + 1, name: String(b.name).slice(0, 16), enabled: !!b.enabled, password: b.password || '', proxy: b.proxy || '', stopped: !!old.stopped, rested: !!old.rested, until: old.until || 0, fails: 0, chat: [], bot: null, ctx: null }
     s.readyAt = s.until
     s.status = s.stopped ? 'stopped' : s.enabled ? 'waiting' : 'off'
     return s

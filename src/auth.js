@@ -6,6 +6,7 @@ const { state, save } = require('./memory/stateManager')
 module.exports = bot => {
   let last = 0
   const password = () => {
+    if (bot.loginPassword) return bot.loginPassword // "password" in bots.json
     if (process.env.MC_PASSWORD) return process.env.MC_PASSWORD
     if (!state.password) { state.password = crypto.randomBytes(9).toString('hex'); save() }
     return state.password
