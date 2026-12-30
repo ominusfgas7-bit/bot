@@ -10,6 +10,7 @@ const fleet = require('./fleet')
 const HELP = `commands:
   .status            all bots and what they do
   .startall          start every enabled bot, 1-10s apart
+  .proxy <socks5://user:pass@host:port>  for the bots marked "proxy": true
   .bot start 2       start a bot (or: all)
   .bot stop 2        stop a bot (or: all)
   .bot use 2         which bot you type as and see on the web page
@@ -62,6 +63,11 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   if (!text || modes.command(text)) return
   if (text === '.help') return log('help', HELP)
   if (text === '.clear') return screen()
+  if (text.startsWith('.proxy')) {
+    const url = text.split(/\s+/)[1]
+    if (!url) return log('console', 'use: .proxy socks5://user:password@host:port')
+    try { return log('console', `proxy saved for ${fleet.setProxy(url)} bots. Restart to move bots already in`) } catch (e) { return log('console', 'that proxy address is wrong: socks5://user:password@host:port') }
+  }
   if (text === '.startall') {
     const list = fleet.startAll()
     return log('console', list.length ? `starting ${list.length} bots, 1-10 seconds apart` : 'every enabled bot is already in')

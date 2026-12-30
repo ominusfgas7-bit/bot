@@ -8,6 +8,7 @@ const { log, rand } = require('./util')
 const ROOT = path.join(__dirname, '..')
 const LIST = path.join(ROOT, 'bots.json') // yours to edit, updates never overwrite it
 const MEMORY = path.join(ROOT, 'data/fleet.json') // stops and 24h waits survive restarts
+const PROXY = path.join(ROOT, 'data/proxy.json') // saved with .proxy, never in git
 const MAX = 250
 const T = { gapMin: 10000, gapMax: 120000, fastMin: 1000, fastMax: 10000, retry: 30000, stable: 60000, rest: 24 * 3600000, tries: 3, tick: 5000 }
 
@@ -20,10 +21,10 @@ function loadList (mainName) {
   if (!fs.existsSync(LIST)) write(Array.from({ length: MAX }, (_, i) => line(i)))
   try {
     const list = JSON.parse(fs.readFileSync(LIST, 'utf8')).slice(0, MAX)
-    // older files: drop the proxy and empty password fields, and add missing lines switched off.
+    // older files: drop empty password and proxy fields, and add missing lines switched off.
     // A password that was filled in is kept: the bot is registered with it on the server
-    const old = list.some(b => 'proxy' in b || b.password === '')
-    for (const b of list) { delete b.proxy; if (!b.password) delete b.password }
+    const old = list.some(b => b.proxy === '' || b.password === '')
+    for (const b of list) { if (!b.proxy) delete b.proxy; if (!b.password) delete b.password }
     if (old || list.length < MAX) {
       const taken = new Set(list.map(b => String(b.name).toLowerCase()))
       for (let i = 1; list.length < MAX; i++) if (!taken.has(line(i).name.toLowerCase())) list.push(line(i))
@@ -54,6 +55,10 @@ function join (s) {
   s.status = 'joining'
   let spawned = 0
   const options = { ...server, username: s.name }
+  // "proxy": true uses the one saved with .proxy, or a line can have its own socks5:// address
+  const address = s.proxy === true ? read(PROXY, {}).url : s.proxy
+  if (s.proxy && !address) { s.status = 'needs .proxy'; return } // never join directly instead
+  if (address) options.connect = require('./proxy')(address, server)
   const made = s.id === 1 ? makeMain(options) : idle(options)
   s.bot = made.bot; s.ctx = made.ctx
   s.bot.loginPassword = s.password
@@ -127,7 +132,7 @@ function start (serverOptions, main) {
   const memory = read(MEMORY, {})
   slots = loadList(server.username).map((b, i) => {
     const old = memory[b.name] || {}
-    const s = { id: i + 1, name: String(b.name).slice(0, 16), enabled: !!b.enabled, password: b.password || '', stopped: !!old.stopped, rested: !!old.rested, until: old.until || 0, fails: 0, chat: [], bot: null, ctx: null }
+    const s = { id: i + 1, name: String(b.name).slice(0, 16), enabled: !!b.enabled, password: b.password || '', proxy: b.proxy || '', stopped: !!old.stopped, rested: !!old.rested, until: old.until || 0, fails: 0, chat: [], bot: null, ctx: null }
     s.readyAt = s.until
     s.status = s.stopped ? 'stopped' : s.enabled ? 'waiting' : 'off'
     return s
@@ -162,6 +167,15 @@ function stopBot (which) {
   if (list.length) remember()
   return list
 }
+// .proxy socks5://user:password@host:port
+function setProxy (url) {
+  require('./proxy')(url, server) // throws on a typo
+  fs.mkdirSync(path.dirname(PROXY), { recursive: true })
+  fs.writeFileSync(PROXY, JSON.stringify({ url }))
+  const waiting = slots.filter(s => s.proxy === true && !s.bot && !s.stopped && s.enabled)
+  for (const s of waiting) Object.assign(s, { status: 'waiting', readyAt: s.until, fails: 0 })
+  return slots.filter(s => s.proxy === true && s.enabled).length
+}
 function use (id) {
   if (!slots.some(s => s.id === Number(id))) return false
   chosen = Number(id)
@@ -172,10 +186,10 @@ function describe (s) {
   const up = s.since ? Math.floor((Date.now() - s.since) / 60000) : null
   const uptime = up === null ? '' : ` up ${Math.floor(up / 1440)}d ${Math.floor(up / 60) % 24}h ${up % 60}m`
   const at = s.bot?.entity ? ` hp ${Math.round(s.bot.health)} at ${s.bot.entity.position.floored()}` : ''
-  return `${s.id === chosen ? '>' : ' '} ${s.id}. ${s.name}: ${s.status}${wait}${uptime}${at}`
+  return `${s.id === chosen ? '>' : ' '} ${s.id}. ${s.name}: ${s.status}${s.proxy ? ' (proxy)' : ''}${wait}${uptime}${at}`
 }
 module.exports = {
-  start, startBot, startAll, stopBot, use, describe, T,
+  start, startBot, startAll, stopBot, setProxy, use, describe, T,
   list: () => slots,
   selected: () => slots.find(s => s.id === chosen),
   main: () => slots[0],
