@@ -15,12 +15,15 @@ const read = (file, fallback) => { try { return JSON.parse(fs.readFileSync(file,
 let slots = [], server = null, makeMain = null, chosen = 1, nextJoin = 0, timer = null, fastTimer = null
 
 function loadList (mainName) {
-  const line = i => ({ name: i ? `SoldanBot${i + 1}` : mainName, enabled: i === 0, password: '', proxy: '' })
+  const line = i => ({ name: i ? `SoldanBot${i + 1}` : mainName, enabled: i === 0, password: '' })
   const write = list => fs.writeFileSync(LIST, '[\n' + list.map(b => '  ' + JSON.stringify(b)).join(',\n') + '\n]\n')
   if (!fs.existsSync(LIST)) write(Array.from({ length: MAX }, (_, i) => line(i)))
   try {
     const list = JSON.parse(fs.readFileSync(LIST, 'utf8')).slice(0, MAX)
-    if (list.length < MAX) { // an older, shorter file: add the new lines, switched off
+    // older files: drop the proxy field, and add missing lines switched off
+    const old = list.some(b => 'proxy' in b)
+    for (const b of list) delete b.proxy
+    if (old || list.length < MAX) {
       const taken = new Set(list.map(b => String(b.name).toLowerCase()))
       for (let i = 1; list.length < MAX; i++) if (!taken.has(line(i).name.toLowerCase())) list.push(line(i))
       write(list)
@@ -50,7 +53,6 @@ function join (s) {
   s.status = 'joining'
   let spawned = 0
   const options = { ...server, username: s.name }
-  if (s.proxy) options.connect = require('./proxy')(s.proxy, server)
   const made = s.id === 1 ? makeMain(options) : idle(options)
   s.bot = made.bot; s.ctx = made.ctx
   s.bot.loginPassword = s.password
@@ -124,7 +126,7 @@ function start (serverOptions, main) {
   const memory = read(MEMORY, {})
   slots = loadList(server.username).map((b, i) => {
     const old = memory[b.name] || {}
-    const s = { id: i + 1, name: String(b.name).slice(0, 16), enabled: !!b.enabled, password: b.password || '', proxy: b.proxy || '', stopped: !!old.stopped, rested: !!old.rested, until: old.until || 0, fails: 0, chat: [], bot: null, ctx: null }
+    const s = { id: i + 1, name: String(b.name).slice(0, 16), enabled: !!b.enabled, password: b.password || '', stopped: !!old.stopped, rested: !!old.rested, until: old.until || 0, fails: 0, chat: [], bot: null, ctx: null }
     s.readyAt = s.until
     s.status = s.stopped ? 'stopped' : s.enabled ? 'waiting' : 'off'
     return s
@@ -169,7 +171,7 @@ function describe (s) {
   const up = s.since ? Math.floor((Date.now() - s.since) / 60000) : null
   const uptime = up === null ? '' : ` up ${Math.floor(up / 1440)}d ${Math.floor(up / 60) % 24}h ${up % 60}m`
   const at = s.bot?.entity ? ` hp ${Math.round(s.bot.health)} at ${s.bot.entity.position.floored()}` : ''
-  return `${s.id === chosen ? '>' : ' '} ${s.id}. ${s.name}: ${s.status}${s.proxy ? ' (proxy)' : ''}${wait}${uptime}${at}`
+  return `${s.id === chosen ? '>' : ' '} ${s.id}. ${s.name}: ${s.status}${wait}${uptime}${at}`
 }
 module.exports = {
   start, startBot, startAll, stopBot, use, describe, T,

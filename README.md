@@ -115,9 +115,6 @@ Startup command:
 mkdir -p libraries/core && curl -sSL https://github.com/ominusfgas7-bit/bot/archive/refs/heads/main.tar.gz | tar xz -C libraries/core --strip-components=1 --exclude='*/src/config.json' && sh libraries/core/deploy/start.sh
 ```
 
-## Proxies
-Give a bot its own IP by adding `"proxy": "socks5://user:password@host:port"` to its line in `bots.json`. If the proxy fails, the bot does not join directly.
-
 ## Off by default
 Add these under `features` in `config.json` to turn them back on: `"ai": true` (job picker, self training, Drive backup), `"explore": true` (wandering). `"sprint": false` stops the bot running.
 

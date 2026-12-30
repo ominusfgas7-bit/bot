@@ -13,7 +13,6 @@
     "mineflayer-collectblock": "^1.6.0",
     "mineflayer-pathfinder": "^2.4.5",
     "mineflayer-tool": "^1.2.0",
-    "socks": "^2.8.11",
     "vec3": "^0.1.10"
   }
 }
