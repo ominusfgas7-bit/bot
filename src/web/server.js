@@ -163,6 +163,9 @@ function manage (a) {
   else if (a.do === 'say') return fleet.say([].concat(a.id).map(Number), a.text)
   else if (a.do === 'testproxy') return fleet.testProxy(a.name)
   else if (a.do === 'settings') fleet.setSettings(a.settings)
+  else if (a.do === 'natural') fleet.setNatural(a.natural)
+  else if (a.do === 'addmany') return fleet.addMany(a.count, a.proxy)
+  else if (a.do === 'rename') return fleet.renameBot(a.id, a.name)
   else if (a.do === 'mode') { if (['practice', 'afk', 'survival'].includes(a.mode)) require('../modes').set(a.mode) }
   else if (a.do === 'add') return fleet.addBot(a.name, a.proxy)
   else if (a.do === 'proxy') { for (const id of [].concat(a.id)) fleet.assignProxy(id, a.proxy) } else if (a.do === 'addproxy') return { name: fleet.addProxy(String(a.url || '').trim(), a.name) }

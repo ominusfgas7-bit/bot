@@ -39,7 +39,8 @@ body.locked #lock{display:flex}
 #panel .chips button{height:30px;border-radius:99px;white-space:nowrap}
 #panel .chips button.on{background:var(--ink);color:#0b0f14;border-color:var(--ink)}
 .bot{background:var(--card);border:1px solid var(--edge);border-left:4px solid var(--state);border-radius:14px;padding:10px;margin:8px 0;--state:#3a4759}
-.bot.online{--state:var(--go)}.bot.joining{--state:var(--warn)}.bot.waiting{--state:var(--info)}.bot.needs{--state:var(--bad)}
+.bot.online{--state:var(--go)}.bot.joining{--state:var(--warn)}.bot.waiting{--state:var(--info)}.bot.needs{--state:var(--bad)}.bot.away{--state:#b18cff}
+.meter{height:4px;background:var(--edge);border-radius:9px;overflow:hidden;margin-top:9px}.meter i{display:block;height:100%;background:var(--go);transition:width .4s}
 .bot .top{display:flex;gap:10px;align-items:center}
 .bot canvas{position:static;width:36px;height:36px;border-radius:8px;image-rendering:pixelated;flex:none;cursor:pointer}
 .bot.ticked canvas{outline:3px solid var(--go);outline-offset:2px}
@@ -103,12 +104,13 @@ function face (name) {
 const stat = (id, label) => make('div', { className: 'stat' }, make('b', { id, textContent: '0' }), make('span', { textContent: label }))
 const card = (title, ...kids) => make('div', { className: 'card' }, make('h3', { textContent: title }), ...kids)
 const page = (id, ...kids) => make('section', { id: 'tab-' + id, hidden: id !== 'bots' }, ...kids)
-const FILTERS = { active: ['Active', b => b.status !== 'off'], online: ['In server', b => b.status === 'online'], waiting: ['Waiting', b => ['waiting', 'joining'].includes(b.status)], problem: ['Problems', b => b.status === 'needs proxy' || /KICKED|error|failed|WRONG/.test(b.last)], stopped: ['Stopped', b => b.status === 'stopped'], all: ['All', () => true] }
+const FILTERS = { active: ['Active', b => b.status !== 'off'], online: ['In server', b => b.status === 'online'], waiting: ['Waiting', b => ['waiting', 'joining'].includes(b.status)], away: ['Away', b => b.status === 'away'], problem: ['Problems', b => b.status === 'needs proxy' || /KICKED|error|failed|WRONG/.test(b.last)], stopped: ['Stopped', b => b.status === 'stopped'], all: ['All', () => true] }
 
 $('panel').append(
   make('div', { className: 'head' }, make('div', { className: 'wrap' },
     make('div', { className: 'brand' }, make('div', { className: 'cube' }), make('div', {}, make('b', { textContent: 'Soldan Control' }), make('small', { id: 'where' })), button('🎮 Play view', () => open_(false))),
-    make('div', { className: 'stats' }, stat('sIn', 'in server'), stat('sJoin', 'joining'), stat('sWait', 'waiting'), stat('sAll', 'bots')))),
+    make('div', { className: 'stats' }, stat('sIn', 'in server'), stat('sJoin', 'joining'), stat('sWait', 'waiting'), stat('sAll', 'bots')),
+    make('div', { className: 'meter' }, make('i', { id: 'ram' })), make('small', { id: 'ramText', style: 'color:var(--dim);font-size:11px' }))),
   make('div', { className: 'wrap' },
     page('bots',
       make('div', { className: 'card row' }, button('▶ Start all', () => manage({ do: 'startall' }), 'go grow'),
@@ -153,13 +155,25 @@ $('panel').append(
           $('newName').value = ''
           await manage({ do: 'start', id: res.id })
           showLog(res.id)
-        }, 'go')))),
+        }, 'go'))),
+      card('Many at once, with Sri Lankan names',
+        make('div', { className: 'row' }, input('manyCount', 'How many (1-50)', { type: 'number', min: 1, max: 50, className: 'grow' }), make('span', { id: 'manyProxy' }),
+          button('Add', async () => {
+            const res = await manage({ do: 'addmany', count: $('manyCount').value, proxy: $('manyProxy').firstChild?.value })
+            if (!res.ids) return
+            for (const id of res.ids) picked.add(id)
+            filter = 'all'; go('bots')
+          }, 'go')))),
     page('proxy',
       card('Saved SOCKS5 proxies', make('div', { id: 'proxyList' })),
       card('Save a proxy',
         make('div', { className: 'row' }, input('proxyName', 'Name, e.g. SG 1', { className: 'grow' }), input('proxyUrl', 'socks5://user:password@host:port', { className: 'grow' }),
           button('Save', async () => { const res = await manage({ do: 'addproxy', name: $('proxyName').value, url: $('proxyUrl').value }); if (res.name) { toast(res.name + ' saved'); $('proxyName').value = $('proxyUrl').value = '' } }, 'go')))),
     page('set',
+      card('Natural mode: bots come and go like real players',
+        make('div', { className: 'chips', id: 'natural' }),
+        make('div', { id: 'naturalFields', className: 'row', style: 'margin-top:9px' }),
+        make('div', { id: 'naturalNow', style: 'color:var(--dim);font-size:12px;margin-top:8px' })),
       card('Bot 1 mode', make('div', { className: 'chips', id: 'modes' })),
       card('Timing, in seconds', make('div', { id: 'timing', className: 'row' }),
         make('div', { className: 'row', style: 'margin-top:10px' }, button('Save timing', async () => {
@@ -196,6 +210,10 @@ function row (b) {
       button('↻ Restart', () => manage({ do: 'restart', id: b.id })),
       button('Log', () => showLog(b.id)),
       button('🎮 Play', async () => { await api('/select?id=' + b.id, {}); open_(false) }),
+      button('✎ Rename', () => {
+        const name = prompt(`New name for ${b.name}. The server sees it as a new player`, b.name)
+        if (name && name !== b.name) manage({ do: 'rename', id: b.id, name })
+      }),
       button(b.auto ? 'Auto-join: on' : 'Auto-join: off', () => manage({ do: 'auto', id: b.id, on: !b.auto }))))
   return make('div', { className: `bot ${b.status.split(' ')[0]}${picked.has(b.id) ? ' ticked' : ''}` },
     make('div', { className: 'top' }, avatar,
@@ -270,11 +288,20 @@ function drawProxies () {
       button('Test', () => { toast('testing…'); manage({ do: 'testproxy', name: p[0] }) }),
       button('Remove', () => confirm(`Remove ${p[0]}?`) && manage({ do: 'removeproxy', name: p[0] }), 'no'))
     : make('div', { textContent: 'None saved yet.', style: 'color:var(--dim)' }))
-  redraw('newProxy', [data.proxies.map(p => p.name)], () => proxyChoice($('newProxy').firstChild?.value, () => {}))
+  for (const id of ['newProxy', 'manyProxy']) redraw(id, [data.proxies.map(p => p.name)], () => proxyChoice($(id).firstChild?.value, () => {}))
 }
-let timingDrawn = false
+let timingDrawn = false, naturalDrawn = false
+const NATURAL = { min: 'Online, at least', max: 'at most', stayMin: 'Stays (minutes), from', stayMax: 'to' }
+const saveNatural = on => manage({ do: 'natural', natural: { on, ...Object.fromEntries([...document.querySelectorAll('#naturalFields input')].map(i => [i.name, i.value])) } }).then(() => { naturalDrawn = false })
 const TIMING = { joinMin: 'Join gap, from', joinMax: 'to', startMin: 'Start all gap, from', startMax: 'to', stopMin: 'Stop all gap, from', stopMax: 'to', tries: 'Tries before a day off' }
 function drawSettings () {
+  redraw('natural', [[true, 'On'], [false, 'Off'], ['save', 'Save numbers']].map(c => [...c, c[0] === data.natural.on]),
+    ([value, text, on]) => button(text, () => { saveNatural(value === 'save' ? data.natural.on : value); toast(value === 'save' ? 'saved' : `natural mode ${value ? 'on' : 'off'}`) }, on ? 'on' : ''))
+  $('naturalNow').textContent = data.natural.on ? `Aiming for ${data.natural.target} bots right now, not counting bot 1. Uses bots with auto-join on.` : 'Off: bots with auto-join on stay in all the time.'
+  if (!naturalDrawn) {
+    naturalDrawn = true
+    $('naturalFields').replaceChildren(...Object.entries(NATURAL).map(([name, label]) => make('label', { className: 'field' }, label, make('input', { name, type: 'number', min: 0, value: data.natural[name] }))))
+  }
   redraw('modes', [['survival', 'Survival'], ['afk', 'AFK'], ['practice', 'PvP practice']].map(m => [...m, m[0] === data.mode]),
     ([id, text, on]) => button(text, () => manage({ do: 'mode', mode: id }), on ? 'on' : ''))
   if (timingDrawn) return
@@ -297,6 +324,9 @@ async function refresh (again = true) {
         $('sIn').textContent = count('online'); $('sJoin').textContent = count('joining'); $('sWait').textContent = count('waiting'); $('sAll').textContent = data.bots.length
         $('where').textContent = data.server + (data.stopping ? ` · ${data.stopping} leaving` : '') + (data.closing ? ' · server is stopping' : '')
         $('stopAll').textContent = data.stopping ? '⚠ Force stop all' : '■ Stop all'
+        $('ram').style.width = data.ramMax ? Math.min(100, data.ram / data.ramMax * 100) + '%' : '0'
+        $('ram').style.background = data.ramMax && data.ram > data.ramMax * 0.85 ? 'var(--bad)' : 'var(--go)'
+        $('ramText').textContent = `memory ${data.ram} MB${data.ramMax ? ' of ' + data.ramMax + ' MB' : ''}`
         drawProxies(); drawList(); drawWho(); drawLog(); drawSettings()
       } else toast(await (panel.ok ? events : panel).text(), true)
     } catch { toast('cannot reach the bot', true) }

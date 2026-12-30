@@ -30,6 +30,11 @@ function setSettings (next) {
   fs.writeFileSync(SETTINGS, JSON.stringify(settings()))
 }
 
+// natural mode: keep a changing number of bots in, each staying a while, like real players
+const NATURAL = path.join(ROOT, 'data/natural.json')
+const N = { on: false, min: 3, max: 8, stayMin: 20, stayMax: 90 } // stay is in minutes
+let target = 0, retarget = 0, nextLeave = 0
+
 let slots = [], server = null, makeMain = null, chosen = 1, nextJoin = 0, timer = null, fastTimer = null, stopTimer = null, closing = false
 
 // ---------- what happened, for bot control
@@ -202,7 +207,9 @@ function ended (s, bot, spawned, reason) {
   s.bot = s.ctx = null
   s.since = 0
   note(s, 'disconnected' + (reason ? `: ${reason}` : ''))
+  s.leaveAt = 0
   if (s.stopped) { s.status = 'stopped'; return }
+  if (s.away) { s.away = false; s.status = 'away'; s.readyAt = Date.now() + 5 * 60000; return }
   if (s.again) { s.again = false; s.status = 'waiting'; s.readyAt = Date.now() + 5000; return }
   if (spawned && Date.now() - spawned >= T.stable) { s.fails = 0; s.rested = false } else s.fails++
   s.status = 'waiting'
@@ -226,8 +233,52 @@ function ended (s, bot, spawned, reason) {
   }
 }
 
+const pool = () => slots.filter(s => s.id !== 1 && s.enabled && !s.stopped) // bot 1 stays in
+function natural (now) {
+  if (!N.on || closing) return
+  if (now >= retarget) { target = Math.round(rand(N.min, N.max)); retarget = now + rand(10, 30) * 60000 }
+  const all = pool()
+  const online = all.filter(s => s.status === 'online')
+  const coming = all.filter(s => s.status === 'waiting' || s.status === 'joining')
+  for (const s of online) if (!s.leaveAt) s.leaveAt = now + rand(N.stayMin, N.stayMax) * 60000
+  const extra = online.length + coming.length - target
+  if (extra > 0) {
+    const queued = coming.find(s => s.status === 'waiting')
+    if (queued) { queued.status = 'away'; return }
+  }
+  if (now >= nextLeave) {
+    const due = online.find(s => s.leaveAt <= now) || (extra > 0 && online[Math.floor(Math.random() * online.length)])
+    if (due) {
+      nextLeave = now + rand(T.stopMin, T.stopMax)
+      due.away = true
+      note(due, 'leaving for a while (natural mode)')
+      drop(due)
+    }
+  }
+  if (extra < 0) {
+    const rested = all.filter(s => s.status === 'away' && s.readyAt <= now)
+    const s = rested[Math.floor(Math.random() * rested.length)]
+    if (s) { s.status = 'waiting'; note(s, 'coming back soon (natural mode)') }
+  }
+}
+function setNatural (next) {
+  const was = N.on
+  N.on = !!next?.on
+  for (const key of ['min', 'max', 'stayMin', 'stayMax']) {
+    const value = Math.round(Number(next?.[key]))
+    if (value >= (key === 'min' ? 0 : 1)) N[key] = Math.min(value, key.startsWith('stay') ? 1440 : MAX)
+  }
+  N.max = Math.max(N.max, N.min); N.stayMax = Math.max(N.stayMax, N.stayMin)
+  target = Math.round(rand(N.min, N.max)); retarget = Date.now() + rand(10, 30) * 60000
+  if (N.on && !was) for (const s of pool()) if (s.status === 'waiting') Object.assign(s, { status: 'away', readyAt: 0, fast: false })
+  if (!N.on) for (const s of slots) if (s.status === 'away') Object.assign(s, { status: 'waiting', readyAt: 0 })
+  fs.mkdirSync(path.dirname(NATURAL), { recursive: true })
+  fs.writeFileSync(NATURAL, JSON.stringify(N))
+}
+
 function tick () {
   const now = Date.now()
+  natural(now)
   if (now < nextJoin || slots.some(s => s.status === 'joining')) return
   const ready = slots.filter(s => s.status === 'waiting' && !s.fast && s.readyAt <= now)
   if (!ready.length) return
@@ -276,6 +327,9 @@ function start (serverOptions, main) {
   const memory = read(MEMORY, {})
   if (fs.existsSync(SETTINGS)) setSettings(read(SETTINGS, {}))
   slots = loadList(server.username).map((b, i) => makeSlot(b, i, memory[b.name]))
+  Object.assign(N, read(NATURAL, {}))
+  retarget = 0 // the first tick picks a target
+  if (N.on) for (const s of pool()) if (s.status === 'waiting') s.status = 'away'
   timer = setInterval(tick, T.tick)
   tick()
 }
@@ -296,6 +350,40 @@ function addBot (name, proxy) {
   return { id: s.id }
 }
 
+const FIRST = 'Kasun Sahan Dinuka Tharindu Chamod Pasindu Isuru Kavindu Lahiru Ravindu Sandaru Yasiru Dilshan Supun Malith Nimesh Hasitha Ashen Vihanga Sasindu Janith Gihan Dulaj Shehan Akila Sanduni Nethmi Hiruni Sachini Dewmi Imasha Tharushi Sewmini Kavya Nipuni Senali Minoli Dinithi'.split(' ')
+const ENDS = ['_LK', 'SL', '_sl', 'MC', '_yt', 'Gaming', 'PlayZ', 'lk', '']
+function randomName () {
+  const any = list => list[Math.floor(Math.random() * list.length)]
+  for (;;) {
+    const name = (any(FIRST) + any(ENDS) + (Math.random() < 0.6 ? Math.floor(Math.random() * 100) : '')).slice(0, 16)
+    if (!slots.some(s => s.name.toLowerCase() === name.toLowerCase())) return name
+  }
+}
+function addMany (count, proxy) {
+  const ids = []
+  for (let n = 0; n < Math.min(Math.max(Number(count) || 0, 1), 50); n++) {
+    const res = addBot(randomName(), proxy)
+    if (res.error) return ids.length ? { ids, ok: `added ${ids.length}, then: ${res.error}` } : res
+    ids.push(res.id)
+  }
+  return { ids, ok: `added ${ids.length} bots. Press Start on them` }
+}
+function renameBot (id, name) {
+  const s = slots.find(s => s.id === Number(id))
+  name = String(name || '').trim()
+  if (!s) return { error: 'no such bot' }
+  if (s.bot) return { error: 'stop the bot before renaming it' }
+  if (!/^\w{3,16}$/.test(name)) return { error: 'name must be 3-16 letters, numbers or _' }
+  if (slots.some(o => o !== s && o.name.toLowerCase() === name.toLowerCase())) return { error: 'there is already a bot with that name' }
+  note(s, `renamed to ${name}`)
+  s.name = name; s.password = '' // a password filled in for the old name doesn't belong to the new one
+  const list = read(LIST, null)
+  if (Array.isArray(list) && list[s.id - 1]) delete list[s.id - 1].password, writeList(list)
+  saveLine(s)
+  remember()
+  return { ok: 'renamed. It registers as a new player' }
+}
+
 // .bot start/stop <number or all>
 function pick (which) {
   if (which === 'all') return slots.filter(s => s.enabled || s.status !== 'off')
@@ -304,7 +392,7 @@ function pick (which) {
 function startBot (which) {
   const list = closing ? [] : pick(which)
   for (const s of list) {
-    s.stopped = false; s.leaving = false; s.rested = false; s.fails = 0; s.until = 0; s.readyAt = 0; s.fast = false
+    s.stopped = false; s.leaving = false; s.away = false; s.leaveAt = 0; s.rested = false; s.fails = 0; s.until = 0; s.readyAt = 0; s.fast = false
     if (!s.enabled) { s.enabled = true; saveLine(s) } // so it comes back after a restart
     if (s.bot) continue
     s.status = 'waiting'
@@ -318,7 +406,7 @@ function stopBot (which) {
   const list = pick(which)
   for (const s of list) {
     const was = s.status
-    s.stopped = true; s.status = 'stopped'; s.fast = false; s.again = false; s.leaving = false
+    s.stopped = true; s.status = 'stopped'; s.fast = false; s.again = false; s.leaving = false; s.away = false
     if (was !== 'stopped') note(s, 'stopped by you')
     drop(s)
   }
@@ -420,6 +508,9 @@ function panel () {
   return {
     bots: slots.map(s => ({ id: s.id, name: s.name, status: s.status, proxy: proxyName(s), wait: s.leaving ? 'leaving soon' : waitText(s), up: uptimeText(s), auto: s.enabled, hp: s.bot?.entity ? Math.round(s.bot.health) : null, at: s.bot?.entity ? String(s.bot.entity.position.floored()) : '', last: s.events[s.events.length - 1]?.text || '' })),
     settings: settings(),
+    natural: { ...N, target: N.on ? target : 0 },
+    ram: Math.round(process.memoryUsage().rss / 1048576),
+    ramMax: Number(process.env.SERVER_MEMORY) || 0,
     mode: require('./modes').get(),
     server: server ? `${server.host}:${server.port}` : '',
     closing,
@@ -430,7 +521,7 @@ function panel () {
 const events = id => id ? slots.find(s => s.id === Number(id))?.events || [] : activity
 
 module.exports = {
-  start, startBot, startAll, stopBot, stopSlow, shutdown, restartBot, setAuto, say, testProxy, setSettings, addBot, setProxy, addProxy, removeProxy, assignProxy, panel, events, use, describe, T,
+  start, startBot, startAll, stopBot, stopSlow, shutdown, restartBot, setAuto, say, testProxy, setSettings, setNatural, addMany, renameBot, addBot, setProxy, addProxy, removeProxy, assignProxy, panel, events, use, describe, T,
   list: () => slots,
   selected: () => slots.find(s => s.id === chosen),
   main: () => slots[0],

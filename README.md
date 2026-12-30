@@ -122,8 +122,9 @@ Put `"proxy": true` on a line in `bots.json`, then type `.proxy socks5://user:pa
 Opens first, password locked. Tabs:
 - **Bots**: filters and search, start/stop, restart, play, per bot proxy, auto-join. Tap a face to tick several and act on them together. "Stop all" makes them leave one at a time and becomes "Force stop all".
 - **Log**: joining, login, kick reasons and retries, for all bots or one. Chat or send commands as a bot.
-- **Add**: new bot, with a random name button.
+- **Add**: new bot, with a random name button, or up to 50 at once with Sri Lankan names. Rename is on each bot.
 - **Proxy**: saved SOCKS5 proxies (`data/proxies.json`), with a test button.
+- **Natural mode** (Settings): a changing number of bots stay in for a while, leave and come back, like real players. Bot 1 stays.
 - **Settings**: bot 1's mode and all the timings (`data/settings.json`).
 
 ## Stopping the server
