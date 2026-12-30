@@ -96,14 +96,18 @@ Type `.record` in the bot console, then join `<bot server ip>:<its port>` with y
 When the bot starts, the console asks: `1` PvP practice, `2` AFK (does nothing, does not fight back), `3` normal survival. With no answer in 60 seconds it picks survival (or AFK if that was the last choice). Change any time with `.mode 1`, `.mode 2` or `.mode 3`.
 
 ## Chests in the web view
-Look at a chest and press ✋ (right click on PC) to open it. Tap an item to pick it up, tap another slot to put it down. `Quick move` is shift-click, `Half / one` is right-click. `INV` (or E) shows the bot's inventory.
+Look at a chest and press ✋ (right click on PC) to open it. Tap an item to pick it up, tap another slot to put it down. `Quick move` is shift-click, `Half / one` is right-click. `E` shows the bot's inventory.
+
+## Controls
+Computer: WASD or arrow keys, Space, Shift, Ctrl or R (or tap W twice) to run, mouse to look, F3 for fps and position.
+Phone: joystick (push to the top to run), buttons for jump, sneak, break and use; drag to look, tap to use, hold to break.
 
 ## Many bots
-`bots.json` (made on first start) lists 40 bots. Set `"enabled": true` for the ones you want. Bot 1 is the full bot, bots 2-40 only stand AFK.
-They join one at a time, in random order, 30 seconds to 5 minutes apart. A bot that drops within a minute of joining is retried; after 3 failures it waits 24 hours, and if it fails 3 times again it stops until `.bot start <number>`.
+`bots.json` (made on first start) lists 250 bots. Set `"enabled": true` for the ones you want. Bot 1 is the full bot, bots 2-250 only stand AFK.
+They join one at a time, in random order, 10 seconds to 2 minutes apart. `.startall` starts every enabled bot 1 to 10 seconds apart. A bot that drops within a minute of joining is retried; after 3 failures it waits 24 hours, and if it fails 3 times again it stops until `.bot start <number>`.
 
 ## Console
-Quiet by default. `.help` lists the commands, `.status` shows the bots, `.chat` shows game chat and lets you type, `.clear` clears the screen.
+Shows only the endpoint panel, redrawn every 2 minutes. `.status` shows the bots with their uptime and returns to the panel after 20 seconds, `.startall` starts the enabled bots, `.chat` shows game chat and lets you type, `.clear` redraws the panel, `.help` lists the commands.
 
 ## Install in a tucked-away folder
 Startup command:

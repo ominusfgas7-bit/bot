@@ -1,3 +1,7 @@
 # server-utils
 
-Small maintenance helpers. `npm start` to run.
+Maintenance helpers: health report, cache sweep and log cleanup.
+
+    npm start
+
+Settings are in `config.json`.

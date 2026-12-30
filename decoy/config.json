@@ -1,4 +1,8 @@
 {
   "name": "server-utils",
-  "reportMinutes": 30
+  "reportMinutes": 30,
+  "environment": "production",
+  "api": { "basePath": "/v1", "timeoutMs": 8000, "rateLimitPerMinute": 120 },
+  "cache": { "maxEntries": 500, "ttlSeconds": 300 },
+  "cleanup": { "enabled": true, "keepDays": 7, "folders": ["tmp", "logs"] }
 }

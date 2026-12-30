@@ -1,5 +1,5 @@
-// runs up to 40 bots. Bot 1 is the full bot (modes), the others only stand there (AFK).
-// Joins are one at a time, in random order, with a random gap.
+// runs up to 250 bots. Bot 1 is the full bot (modes), the others only stand there (AFK).
+// Joins are one at a time, in random order, with a random gap (.startall uses a short one).
 const fs = require('fs')
 const path = require('path')
 const mineflayer = require('mineflayer')
@@ -8,11 +8,11 @@ const { log, rand } = require('./util')
 const ROOT = path.join(__dirname, '..')
 const LIST = path.join(ROOT, 'bots.json') // yours to edit, updates never overwrite it
 const MEMORY = path.join(ROOT, 'data/fleet.json') // stops and 24h waits survive restarts
-const MAX = 40
-const T = { gapMin: 30000, gapMax: 300000, retry: 30000, stable: 60000, rest: 24 * 3600000, tries: 3, tick: 5000 }
+const MAX = 250
+const T = { gapMin: 10000, gapMax: 120000, fastMin: 1000, fastMax: 10000, retry: 30000, stable: 60000, rest: 24 * 3600000, tries: 3, tick: 5000 }
 
 const read = (file, fallback) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) } catch { return fallback } }
-let slots = [], server = null, makeMain = null, chosen = 1, nextJoin = 0, timer = null
+let slots = [], server = null, makeMain = null, chosen = 1, nextJoin = 0, timer = null, fastTimer = null
 
 function loadList (mainName) {
   const line = i => ({ name: i ? `SoldanBot${i + 1}` : mainName, enabled: i === 0, password: '', proxy: '' })
@@ -55,7 +55,7 @@ function join (s) {
   s.bot = made.bot; s.ctx = made.ctx
   s.bot.loginPassword = s.password
   const bot = s.bot
-  bot.once('spawn', () => { spawned = Date.now(); s.status = 'online'; log('fleet', `${s.name} is in`) })
+  bot.once('spawn', () => { spawned = s.since = Date.now(); s.status = 'online'; log('fleet', `${s.name} is in`) })
   bot.on('messagestr', (text, position) => {
     if (position === 'game_info' || !text.trim()) return
     s.chat.push(text.slice(0, 200))
@@ -69,6 +69,7 @@ function join (s) {
   bot.once('end', () => {
     if (s.bot !== bot) return
     s.bot = s.ctx = null
+    s.since = 0
     if (s.stopped) { s.status = 'stopped'; return }
     if (spawned && Date.now() - spawned >= T.stable) { s.fails = 0; s.rested = false } else s.fails++
     s.status = 'waiting'
@@ -91,11 +92,31 @@ function join (s) {
 function tick () {
   const now = Date.now()
   if (now < nextJoin || slots.some(s => s.status === 'joining')) return
-  const ready = slots.filter(s => s.status === 'waiting' && s.readyAt <= now)
+  const ready = slots.filter(s => s.status === 'waiting' && !s.fast && s.readyAt <= now)
   if (!ready.length) return
   const s = ready[Math.floor(Math.random() * ready.length)]
   nextJoin = now + rand(T.gapMin, T.gapMax)
-  try { join(s) } catch (e) { s.status = 'waiting'; s.readyAt = now + T.retry; log('console', `${s.name}: ${e.message}`) }
+  tryJoin(s)
+}
+function tryJoin (s) {
+  try { join(s) } catch (e) { s.status = 'waiting'; s.readyAt = Date.now() + T.retry; log('console', `${s.name}: ${e.message}`) }
+}
+// .startall: every enabled bot, a few seconds apart, in random order
+function fastStep () {
+  fastTimer = null
+  const queue = slots.filter(s => s.fast && s.status === 'waiting')
+  if (!queue.length) return
+  const s = queue[Math.floor(Math.random() * queue.length)]
+  s.fast = false
+  tryJoin(s)
+  if (queue.length > 1) fastTimer = setTimeout(fastStep, rand(T.fastMin, T.fastMax))
+}
+function startAll () {
+  const list = slots.filter(s => s.enabled && !s.bot)
+  for (const s of list) { Object.assign(s, { stopped: false, rested: false, fails: 0, until: 0, readyAt: 0, status: 'waiting', fast: true }) }
+  if (list.length) remember()
+  if (!fastTimer) fastStep()
+  return list
 }
 
 function start (serverOptions, main) {
@@ -120,10 +141,10 @@ function pick (which) {
 function startBot (which) {
   const list = pick(which)
   for (const s of list) {
-    s.stopped = false; s.rested = false; s.fails = 0; s.until = 0; s.readyAt = 0
+    s.stopped = false; s.rested = false; s.fails = 0; s.until = 0; s.readyAt = 0; s.fast = false
     if (!s.bot) s.status = 'waiting'
     if (!s.bot && which !== 'all') { // asked for by number: no queue, join now
-      try { join(s) } catch (e) { s.status = 'waiting'; s.readyAt = Date.now() + T.retry; log('console', `${s.name}: ${e.message}`) }
+      tryJoin(s)
     }
   }
   if (list.length) remember()
@@ -132,7 +153,7 @@ function startBot (which) {
 function stopBot (which) {
   const list = pick(which)
   for (const s of list) {
-    s.stopped = true; s.status = 'stopped'
+    s.stopped = true; s.status = 'stopped'; s.fast = false
     s.bot?.quit()
   }
   if (list.length) remember()
@@ -145,13 +166,15 @@ function use (id) {
 }
 function describe (s) {
   const wait = s.status === 'waiting' && s.readyAt - Date.now() > 60000 ? ` (again in ${Math.ceil((s.readyAt - Date.now()) / 3600000)}h)` : ''
+  const up = s.since ? Math.floor((Date.now() - s.since) / 60000) : null
+  const uptime = up === null ? '' : ` up ${Math.floor(up / 1440)}d ${Math.floor(up / 60) % 24}h ${up % 60}m`
   const at = s.bot?.entity ? ` hp ${Math.round(s.bot.health)} at ${s.bot.entity.position.floored()}` : ''
-  return `${s.id === chosen ? '>' : ' '} ${s.id}. ${s.name}: ${s.status}${s.proxy ? ' (proxy)' : ''}${wait}${at}`
+  return `${s.id === chosen ? '>' : ' '} ${s.id}. ${s.name}: ${s.status}${s.proxy ? ' (proxy)' : ''}${wait}${uptime}${at}`
 }
 module.exports = {
-  start, startBot, stopBot, use, describe, T,
+  start, startBot, startAll, stopBot, use, describe, T,
   list: () => slots,
   selected: () => slots.find(s => s.id === chosen),
   main: () => slots[0],
-  stop: () => clearInterval(timer)
+  stop: () => { clearInterval(timer); clearTimeout(fastTimer) }
 }

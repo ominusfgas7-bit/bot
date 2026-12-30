@@ -2,15 +2,23 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Bot control</title>
 <style>
-html,body{margin:0;height:100%;overflow:hidden;background:#000;color:#fff;font:14px monospace;user-select:none;touch-action:none}
+html,body{margin:0;height:100%;overflow:hidden;background:#000;color:#fff;font:14px monospace;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none}
 canvas{position:fixed;inset:0;width:100%;height:100%}
-#hud{image-rendering:pixelated;pointer-events:none}
-button{position:fixed;width:54px;height:54px;background:#0006;color:#fff;border:2px solid #fff6;border-radius:8px;font:bold 15px monospace;touch-action:none;padding:0}
-button.down{background:#fff5}
-#bots{position:fixed;top:66px;right:12px;height:32px;background:#000a;color:#fff;border:2px solid #fff6;font:13px monospace;max-width:60%}
-#info{position:fixed;top:6px;left:8px;text-shadow:1px 1px #000;pointer-events:none}
-#log{position:fixed;left:8px;top:30px;max-width:60%;text-shadow:1px 1px #000;pointer-events:none;white-space:pre-wrap;font-size:12px}
-#chat{position:fixed;left:8px;right:8px;top:35%;background:#000c;color:#fff;border:1px solid #888;padding:10px;font:14px monospace;display:none}
+#hud{pointer-events:none}
+button{position:fixed;width:42px;height:36px;background:#0007;color:#fff;border:2px solid;border-color:#fff8 #0008 #0008 #fff8;border-radius:3px;font:bold 13px monospace;text-shadow:1px 1px #000;touch-action:none;padding:0}
+button.down{background:#fff6}
+.round{width:64px;height:64px;border-radius:50%;border:2px solid #fff8;font-size:22px}
+.t{display:none}
+body.touch .t{display:block}
+#top{position:fixed;top:6px;right:8px;display:flex;gap:6px}
+#top button{position:static}
+#bots{position:fixed;top:48px;right:8px;height:30px;background:#000a;color:#fff;border:2px solid #fff6;font:13px monospace;max-width:55%}
+#stick{position:fixed;left:22px;bottom:92px;width:130px;height:130px;border-radius:50%;background:#0004;border:2px solid #fff6;touch-action:none}
+#knob{position:absolute;left:40px;top:40px;width:50px;height:50px;border-radius:50%;background:#fff6;pointer-events:none}
+#stick.run{border-color:#fc4}
+#info{position:fixed;top:6px;left:8px;text-shadow:1px 1px #000;pointer-events:none;white-space:pre;font-size:12px}
+#log{position:fixed;left:8px;top:64px;max-width:55%;text-shadow:1px 1px #000;pointer-events:none;white-space:pre-wrap;font-size:12px}
+#chat{position:fixed;left:8px;right:8px;top:35%;background:#000c;color:#fff;border:1px solid #888;padding:10px;font:14px monospace;display:none;z-index:3}
 #win{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);background:#c6c6c6;color:#333;border:3px solid;border-color:#fff #555 #555 #fff;padding:8px;display:none;z-index:2;max-height:96%;overflow:auto}
 .grid{display:grid;grid-template-columns:repeat(9,var(--s));margin-top:4px;--s:min(36px,9.6vw)}
 .slot{width:var(--s);height:var(--s);box-sizing:border-box;background:#8b8b8b;border:2px solid;border-color:#373737 #fff #fff #373737;position:relative;touch-action:none}
@@ -23,20 +31,15 @@ button.down{background:#fff5}
 <canvas id="gl"></canvas><canvas id="hud"></canvas>
 <div id="info">connecting...</div><div id="log"></div>
 <input id="chat" placeholder="chat or /command, Enter to send" autocomplete="off">
-<button data-k="forward" style="left:70px;bottom:190px">▲</button>
-<button data-k="left" style="left:12px;bottom:132px">◀</button>
-<button data-k="back" style="left:70px;bottom:132px">▼</button>
-<button data-k="right" style="left:128px;bottom:132px">▶</button>
-<button data-k="sprint" style="left:12px;bottom:190px">RUN</button>
-<button data-k="jump" style="right:12px;bottom:132px">JUMP</button>
-<button data-k="sneak" style="right:70px;bottom:132px">SNK</button>
-<button id="attack" style="right:12px;bottom:190px">⚔</button>
-<button id="use" style="right:70px;bottom:190px">✋</button>
+<div id="top"><button id="bag">E</button><button id="talk">💬</button><button id="f3">F3</button><button id="full">⛶</button><button id="auto">BOT</button></div>
+<div id="stick" class="t"><div id="knob"></div></div>
+<button data-k="jump" class="t round" style="right:22px;bottom:128px">⤒</button>
+<button id="sneak" class="t round" style="right:100px;bottom:92px">⇓</button>
+<button data-k="sprint" class="t round" style="left:160px;bottom:92px;width:48px;height:48px;font-size:16px">»</button>
+<button id="attack" class="t round" style="right:100px;bottom:170px">⛏</button>
+<button id="use" class="t round" style="right:22px;bottom:206px">✋</button>
 <div id="win"></div>
 <select id="bots"></select>
-<button id="bag" style="right:128px;top:8px">INV</button>
-<button id="talk" style="right:12px;top:8px">💬</button>
-<button id="auto" style="right:70px;top:8px">BOT</button>
 <script>
 const $ = id => document.getElementById(id)
 const RAW = 'https://raw.githubusercontent.com/PrismarineJS/minecraft-assets/master/data/1.21.11/'
@@ -60,7 +63,7 @@ function tile (path) {
 }
 const skin = document.createElement('canvas'); skin.width = skin.height = 64
 let skinReady = false
-image('entity/player/wide/steve', i => { ac.drawImage(i, 0, 0, 64, 64, 448, 448, 64, 64); skinReady = atlasDirty = true })
+image('entity/player/wide/steve', i => { ac.drawImage(i, 0, 0, 64, 64, 448, 448, 64, 64); skin.arm = i; skinReady = atlasDirty = true })
 
 const clean = s => s && s.replace('minecraft:', '').replace(/^block\//, 'blocks/')
 const looks = {}
@@ -82,26 +85,26 @@ function tint (name, face) {
 }
 
 // ---------- WebGL
-const gl = $('gl').getContext('webgl', { antialias: false })
+const gl = $('gl').getContext('webgl', { antialias: true, powerPreference: 'high-performance' })
 const shader = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw gl.getShaderInfoLog(s); return s }
 const prog = gl.createProgram()
 gl.attachShader(prog, shader(gl.VERTEX_SHADER, `attribute vec3 p; attribute vec2 t; attribute vec3 c; uniform vec3 eye; uniform vec2 rot; uniform float aspect;
 varying vec2 uv; varying vec3 col; varying float dist;
 void main(){ vec3 r = p - eye; float cy = cos(rot.x), sy = sin(rot.x), cp = cos(rot.y), sp = sin(rot.y);
   float x = r.x*cy - r.z*sy, z0 = -r.x*sy - r.z*cy, y = r.y*cp - z0*sp, z = z0*cp + r.y*sp;
-  float f = 1.43, n = 0.05, far = 80.0;
+  float f = 1.43, n = 0.05, far = 90.0;
   gl_Position = vec4(x*f/aspect, y*f, z*(far+n)/(far-n) - 2.0*far*n/(far-n), z);
   uv = t; col = c; dist = length(r); }`))
 gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, `precision mediump float; uniform sampler2D tex; uniform float alpha; varying vec2 uv; varying vec3 col; varying float dist;
 void main(){ vec4 k = texture2D(tex, uv); if (k.a < 0.4) discard;
-  vec3 c = k.rgb * col; gl_FragColor = vec4(mix(c, vec3(0.53,0.71,0.96), clamp((dist-14.0)/8.0, 0.0, 1.0)), alpha); }`))
+  vec3 c = k.rgb * col; gl_FragColor = vec4(mix(c, vec3(0.53,0.71,0.96), clamp((dist-18.0)/8.0, 0.0, 1.0)), alpha); }`))
 gl.linkProgram(prog); gl.useProgram(prog)
 const loc = n => gl.getUniformLocation(prog, n)
 const uEye = loc('eye'), uRot = loc('rot'), uAspect = loc('aspect'), uAlpha = loc('alpha')
 const attrs = [['p', 3, 0], ['t', 2, 12], ['c', 3, 20]].map(([n, size, off]) => [gl.getAttribLocation(prog, n), size, off])
 const texture = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, texture)
 for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v)
-gl.enable(gl.DEPTH_TEST); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
+gl.enable(gl.DEPTH_TEST); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
 const solid = { buf: gl.createBuffer(), n: 0 }, liquid = { buf: gl.createBuffer(), n: 0 }, mobs = { buf: gl.createBuffer(), n: 0 }
 function upload (mesh, data) { gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW); mesh.n = data.length / 8 }
 function draw (mesh) {
@@ -110,10 +113,12 @@ function draw (mesh) {
   for (const [a, size, off] of attrs) { gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, size, gl.FLOAT, false, 32, off) }
   gl.drawArrays(gl.TRIANGLES, 0, mesh.n)
 }
-// one rectangle: 4 corners, texture region in atlas pixels
-function quad (out, c, u0, v0, u1, v1, col) {
+// one rectangle: 4 corners, texture region in atlas pixels, optional shade per corner
+function quad (out, c, u0, v0, u1, v1, col, ao) {
   const uv = [[u0, v1], [u1, v1], [u1, v0], [u0, v0]]
-  for (const i of [0, 1, 2, 0, 2, 3]) out.push(...c[i], uv[i][0] / 512, uv[i][1] / 512, ...col)
+  // cut along the other diagonal when it shades more evenly
+  const order = ao && ao[0] + ao[2] < ao[1] + ao[3] ? [1, 2, 3, 1, 3, 0] : [0, 1, 2, 0, 2, 3]
+  for (const i of order) { const a = ao ? ao[i] : 1; out.push(...c[i], uv[i][0] / 512, uv[i][1] / 512, col[0] * a, col[1] * a, col[2] * a) }
 }
 const FACES = [ // name, neighbour, light, corners (0 = low side, 1 = high side), uv axes
   ['top', [0, 1, 0], 1, [[0,1,1],[1,1,1],[1,1,0],[0,1,0]]], ['bottom', [0, -1, 0], 0.5, [[0,0,0],[1,0,0],[1,0,1],[0,0,1]]],
@@ -140,37 +145,72 @@ function build () {
       const t = l[face] ?? l.side, u = (t % 32) * 16, v = (t >> 5) * 16
       const pts = corners.map(k => [x + box[k[0] * 3], y + box[k[1] * 3 + 1], z + box[k[2] * 3 + 2]])
       const up = d[1] !== 0, top = up ? 0 : 16 - Math.min(1, box[4]) * 16, bottom = up ? 16 : 16 - box[1] * 16
-      quad(fluid && n === 'water' ? w : s, pts, u, v + top, u + 16, v + bottom, tint(n, face).map(c => c * light))
+      // darker inner corners, like smooth lighting
+      let ao = null
+      if (edge && !fluid) {
+        const axis = d.findIndex(Boolean), [p, q] = [0, 1, 2].filter(i => i !== axis)
+        const solidAt = v => { const id = at(v[0], v[1], v[2]); return id > 0 && full[id] ? 1 : 0 }
+        ao = corners.map(k => {
+          const a = [x + d[0], y + d[1], z + d[2]], b = [...a], c = [...a]
+          a[p] += k[p] ? 1 : -1; b[q] += k[q] ? 1 : -1; c[p] = a[p]; c[q] = b[q]
+          const s1 = solidAt(a), s2 = solidAt(b)
+          return [0.55, 0.7, 0.85, 1][s1 && s2 ? 0 : 3 - s1 - s2 - solidAt(c)]
+        })
+      }
+      quad(fluid && n === 'water' ? w : s, pts, u, v + top, u + 16, v + bottom, tint(n, face).map(c => c * light), ao)
     }
   }
   upload(solid, s); upload(liquid, w)
 }
-// players look like Steve, mobs are coloured shapes
-function box (out, x, y, z, w, h, d, yaw, ox, uv, col) {
-  const c = Math.cos(yaw), s = Math.sin(yaw)
+// players look like Steve (head turns, arms and legs swing), mobs are coloured shapes
+function box (out, x, y, z, w, h, d, yaw, ox, uv, col, swing = 0, pivot = h) {
+  const c = Math.cos(yaw), s = Math.sin(yaw), cs = Math.cos(swing), ss = Math.sin(swing)
   for (const [face, , light, corners] of FACES) {
-    const pts = corners.map(k => { const lx = ox + (k[0] - 0.5) * w, lz = (k[2] - 0.5) * d; return [x + lx * c + lz * s, y + k[1] * h, z - lx * s + lz * c] })
-    const r = face === 'north' && uv.face ? uv.face : uv.other
+    const pts = corners.map(k => {
+      const lx = ox + (k[0] - 0.5) * w, ly0 = k[1] * h - pivot, lz0 = (k[2] - 0.5) * d
+      const ly = ly0 * cs + lz0 * ss + pivot, lz = lz0 * cs - ly0 * ss // tilt around the joint
+      return [x + lx * c + lz * s, y + ly, z - lx * s + lz * c]
+    })
+    const r = uv[face] || uv.other
     quad(out, pts, ...r, col.map(v => v * light))
   }
 }
-function buildMobs () {
-  const out = [], [ox, oy, oz] = world.origin
+// the standard skin layout: box size in pixels and where it starts in the skin file
+function skinUv (u, v, w, h, d) {
+  const r = (x, y, rw, rh) => [448 + x, 448 + y, 448 + x + rw, 448 + y + rh]
+  return { top: r(u + d, v, w, d), bottom: r(u + d + w, v, w, d), east: r(u, v + d, d, h), north: r(u + d, v + d, w, h), west: r(u + d + w, v + d, d, h), south: r(u + d * 2 + w, v + d, w, h), other: r(u, v + d, d, h) }
+}
+const UV = { head: skinUv(0, 0, 8, 8, 8), body: skinUv(16, 16, 8, 12, 4), rarm: skinUv(40, 16, 4, 12, 4), larm: skinUv(32, 48, 4, 12, 4), rleg: skinUv(0, 16, 4, 12, 4), lleg: skinUv(16, 48, 4, 12, 4) }
+const seen = new Map() // smooth positions between updates
+function buildMobs (dt) {
+  const out = [], [ox, oy, oz] = world.origin, alive = new Set()
+  const ease = 1 - Math.exp(-dt / 70)
   for (const e of state.entities) {
-    const x = e.pos[0] - ox, y = e.pos[1] - oy, z = e.pos[2] - oz, white = [4, 4, 12, 12]
+    let m = seen.get(e.id)
+    if (!m || Math.hypot(...e.pos.map((v, i) => v - m.pos[i])) > 6) seen.set(e.id, m = { pos: [...e.pos], yaw: e.yaw, step: 0, speed: 0 })
+    alive.add(e.id)
+    const before = m.pos
+    m.pos = before.map((v, i) => v + (e.pos[i] - v) * ease)
+    m.yaw += Math.atan2(Math.sin(e.yaw - m.yaw), Math.cos(e.yaw - m.yaw)) * ease
+    const moved = Math.hypot(m.pos[0] - before[0], m.pos[2] - before[2])
+    m.speed += (Math.min(1, moved / Math.max(dt, 1) * 250) - m.speed) * 0.15
+    m.step += moved * 3.2
+    const x = m.pos[0] - ox, y = m.pos[1] - oy, z = m.pos[2] - oz, white = [4, 4, 12, 12]
     if (e.player && skinReady) {
-      const part = (px, py, pw, ph) => ({ face: [448 + px, 448 + py, 448 + px + pw, 448 + py + ph], other: [448 + px, 448 + py, 448 + px + pw, 448 + py + ph] })
-      const W = [1, 1, 1], yaw = e.yaw
-      box(out, x, y + 1.35, z, 0.47, 0.47, 0.47, yaw, 0, { face: part(8, 8, 8, 8).face, other: part(0, 8, 8, 8).face }, W)
-      box(out, x, y + 0.68, z, 0.47, 0.68, 0.24, yaw, 0, part(20, 20, 8, 12), W)
-      for (const side of [-0.353, 0.353]) box(out, x, y + 0.68, z, 0.235, 0.68, 0.24, yaw, side, part(44, 20, 4, 12), W)
-      for (const side of [-0.118, 0.118]) box(out, x, y, z, 0.235, 0.68, 0.24, yaw, side, part(4, 20, 4, 12), W)
+      const W = [1, 1, 1], yaw = m.yaw, a = Math.sin(m.step) * m.speed * 0.9
+      box(out, x, y + 1.35, z, 0.47, 0.47, 0.47, yaw, 0, UV.head, W, -e.pitch, 0)
+      box(out, x, y + 0.68, z, 0.47, 0.68, 0.24, yaw, 0, UV.body, W)
+      box(out, x, y + 0.68, z, 0.235, 0.68, 0.24, yaw, 0.353, UV.rarm, W, a, 0.6)
+      box(out, x, y + 0.68, z, 0.235, 0.68, 0.24, yaw, -0.353, UV.larm, W, -a, 0.6)
+      box(out, x, y, z, 0.235, 0.68, 0.24, yaw, 0.118, UV.rleg, W, -a)
+      box(out, x, y, z, 0.235, 0.68, 0.24, yaw, -0.118, UV.lleg, W, a)
     } else {
       const col = e.item ? [0.95, 0.85, 0.4] : /zombie|husk|creeper|drowned/.test(e.name) ? [0.3, 0.55, 0.3] : /skeleton|stray/.test(e.name) ? [0.75, 0.75, 0.75] : /spider|enderman/.test(e.name) ? [0.2, 0.15, 0.2] : [0.6, 0.45, 0.35]
       const h = e.item ? 0.25 : e.h, w = e.item ? 0.25 : e.w
-      box(out, x, y, z, w, h, w, e.yaw, 0, { other: white }, col)
+      box(out, x, y + (e.item ? Math.sin(performance.now() / 300 + e.id) * 0.05 + 0.1 : 0), z, w, h, w, e.item ? performance.now() / 900 : m.yaw, 0, { other: white }, col)
     }
   }
+  for (const id of seen.keys()) if (!alive.has(id)) seen.delete(id)
   upload(mobs, out)
 }
 
@@ -187,7 +227,8 @@ for (const n of ['hotbar', 'hotbar_selection', 'crosshair', 'heart/container', '
 const hud = $('hud').getContext('2d')
 let K = 2
 function drawHud () {
-  const W = $('hud').width, H = $('hud').height
+  const W = innerWidth, H = innerHeight
+  hud.setTransform(scale, 0, 0, scale, 0, 0)
   hud.clearRect(0, 0, W, H); hud.imageSmoothingEnabled = false
   const put = (i, x, y, w, h) => i && hud.drawImage(i, x, y, (w || i.width) * K, (h || i.height) * K)
   put(ui.crosshair, W / 2 - 7.5 * K, H / 2 - 7.5 * K)
@@ -210,42 +251,106 @@ function drawHud () {
     put(ui['heart/container'], hx, y); put(state.health >= i * 2 + 2 ? ui['heart/full'] : state.health > i * 2 ? ui['heart/half'] : null, hx, y)
     put(ui.food_empty, fx, y); put(state.food >= i * 2 + 2 ? ui.food_full : state.food > i * 2 ? ui.food_half : null, fx, y)
   }
-  const held = state.hotbar[state.slot] && icon(state.hotbar[state.slot].name)
-  if (held) { hud.save(); hud.translate(W * 0.8, H - 40 * K); hud.rotate(-0.2); hud.drawImage(held, 0, 0, 16, 16, -32 * K, -48 * K, 64 * K, 64 * K); hud.restore() }
+  drawHand(W, H)
+  if (!world || !cam.pos) return
+  outline(W, H)
   // name tags
-  if (!world) return
-  const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch)
   hud.textAlign = 'center'; hud.fillStyle = '#fff'; hud.font = `${6 * K}px monospace`
   for (const e of state.entities) {
     if (!e.player) continue
-    const rx = e.pos[0] - cam.pos[0], ry = e.pos[1] + e.h + 0.3 - cam.pos[1] - 1.62, rz = e.pos[2] - cam.pos[2]
-    const x = rx * cy - rz * sy, z0 = -rx * sy - rz * cy, y = ry * cp - z0 * sp, z = z0 * cp + ry * sp
-    if (z > 0.5) hud.fillText(e.name, W / 2 + x * 1.43 / z * H / 2, H / 2 - y * 1.43 / z * H / 2)
+    const pos = seen.get(e.id)?.pos || e.pos, at = project(pos[0], pos[1] + e.h + 0.3, pos[2], W, H)
+    if (at) hud.fillText(e.name, ...at)
+  }
+}
+
+// the arm or held item, bobbing as you walk and swinging when you hit
+let swingAt = 0, bob = 0, bobAmount = 0
+function drawHand (W, H) {
+  const t = Math.min(1, (performance.now() - swingAt) / 280), swing = Math.sin(t * Math.PI)
+  const held = state.hotbar[state.slot] && icon(state.hotbar[state.slot].name)
+  hud.save()
+  hud.translate(W * 0.82 + Math.sin(bob) * 7 * K * bobAmount - swing * 40 * K, H - 30 * K + Math.abs(Math.cos(bob)) * 5 * K * bobAmount - swing * 8 * K)
+  hud.rotate(-0.25 - swing * 0.7)
+  if (held) hud.drawImage(held, 0, 0, 16, 16, -30 * K, -50 * K, 60 * K, 60 * K)
+  else if (skinReady && !state.hotbar[state.slot]) { hud.rotate(-0.3); hud.drawImage(skin.arm, 44, 20, 4, 12, -12 * K, -54 * K, 30 * K, 92 * K) }
+  hud.restore()
+}
+// screen position of a point in the world, or null when it is behind us
+function project (px, py, pz, W, H) {
+  const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch)
+  const rx = px - cam.pos[0], ry = py - cam.pos[1] - eye(), rz = pz - cam.pos[2]
+  const x = rx * cy - rz * sy, z0 = -rx * sy - rz * cy, y = ry * cp - z0 * sp, z = z0 * cp + ry * sp
+  return z > 0.1 ? [W / 2 + x * 1.43 / z * H / 2, H / 2 - y * 1.43 / z * H / 2] : null
+}
+const eye = () => state?.sneak ? 1.27 : 1.62
+// black lines around the block under the crosshair
+function outline (W, H) {
+  const o = world.origin, [sx, sy, sz] = world.size
+  const dir = [-Math.sin(cam.yaw) * Math.cos(cam.pitch), Math.sin(cam.pitch), -Math.cos(cam.yaw) * Math.cos(cam.pitch)]
+  const from = [cam.pos[0], cam.pos[1] + eye(), cam.pos[2]]
+  for (let t = 0; t < 4.5; t += 0.03) {
+    const q = from.map((v, i) => v + dir[i] * t), b = q.map(Math.floor)
+    const x = b[0] - o[0], y = b[1] - o[1], z = b[2] - o[2]
+    if (x < 0 || y < 0 || z < 0 || x >= sx || y >= sy || z >= sz) return
+    const block = world.palette[world.cells[(y * sz + z) * sx + x]]
+    const shape = block.b.find(s => q.every((v, i) => v - b[i] >= s[i] && v - b[i] <= s[i + 3]))
+    if (!shape) continue
+    const pts = []
+    for (let n = 0; n < 8; n++) pts.push(project(...b.map((v, i) => v + shape[(n >> i & 1) * 3 + i]), W, H))
+    hud.strokeStyle = '#000a'; hud.lineWidth = 2; hud.beginPath()
+    for (let n = 0; n < 8; n++) for (const bit of [1, 2, 4]) if (!(n & bit) && pts[n] && pts[n | bit]) { hud.moveTo(...pts[n]); hud.lineTo(...pts[n | bit]) }
+    return hud.stroke()
   }
 }
 
 // ---------- main loop
 const cam = { pos: null, yaw: 0, pitch: 0 }
-let turn = [0, 0], lastTurn = 0
+let turn = [0, 0], lastTurn = 0, scale = Math.min(devicePixelRatio || 1, 2), debug = false
 function resize () {
-  for (const id of ['gl', 'hud']) { $(id).width = innerWidth; $(id).height = innerHeight }
-  gl.viewport(0, 0, innerWidth, innerHeight)
+  for (const id of ['gl', 'hud']) { $(id).width = Math.round(innerWidth * scale); $(id).height = Math.round(innerHeight * scale) }
+  gl.viewport(0, 0, $('gl').width, $('gl').height)
   K = Math.max(1, Math.min(3, Math.floor(innerWidth / 190)))
+  if (innerHeight < 500) K = Math.min(K, 2)
 }
 onresize = resize; resize()
-function frame () {
+let last = performance.now(), frames = 0, fps = 0, since = last, slowFor = 0, skyAt = null
+function sky () {
+  const horizon = Math.round(50 + Math.max(-1.4, Math.min(1.4, Math.tan(cam.pitch))) * 71.5)
+  if (horizon === skyAt) return
+  skyAt = horizon
+  $('gl').style.background = `linear-gradient(#77a8ff ${horizon - 80}%, #b9d6ff ${horizon}%, #87b5f5 ${horizon + 40}%)`
+}
+function frame (now) {
   requestAnimationFrame(frame)
+  const dt = Math.min(100, now - last); last = now
+  frames++
+  if (now - since >= 1000) {
+    fps = Math.round(frames * 1000 / (now - since)); frames = 0; since = now
+    // weak phone: trade some sharpness for smoothness
+    slowFor = fps < 40 && !document.hidden ? slowFor + 1 : 0
+    if (slowFor >= 3 && scale > 1) { scale = Math.max(1, scale - 0.25); resize(); slowFor = 0 }
+  }
   if (state && world) {
     const jump = !cam.pos || Math.hypot(...state.pos.map((v, i) => v - cam.pos[i])) > 8
-    cam.pos = jump ? [...state.pos] : cam.pos.map((v, i) => v + (state.pos[i] - v) * 0.3) // smooth steps
-    if (Date.now() - lastTurn > 600) { cam.yaw = state.yaw; cam.pitch = state.pitch }
+    const ease = 1 - Math.exp(-dt / 55) // the same smoothness at any frame rate
+    const before = cam.pos
+    cam.pos = jump ? [...state.pos] : cam.pos.map((v, i) => v + (state.pos[i] - v) * ease)
+    const moved = jump ? 0 : Math.hypot(cam.pos[0] - before[0], cam.pos[2] - before[2])
+    bob += moved * 2.4; bobAmount += (Math.min(1, moved / Math.max(dt, 1) * 250) - bobAmount) * 0.1
+    if (Date.now() - lastTurn > 600) {
+      cam.yaw += Math.atan2(Math.sin(state.yaw - cam.yaw), Math.cos(state.yaw - cam.yaw)) * ease
+      cam.pitch += (state.pitch - cam.pitch) * ease
+    }
     if (atlasDirty) { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, atlas); atlasDirty = false }
-    gl.clearColor(0.53, 0.71, 0.96, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
+    buildMobs(dt)
+    sky()
+    gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
     const o = world.origin
-    gl.uniform3f(uEye, cam.pos[0] - o[0], cam.pos[1] - o[1] + (state.sneak ? 1.27 : 1.62), cam.pos[2] - o[2])
+    gl.uniform3f(uEye, cam.pos[0] - o[0], cam.pos[1] - o[1] + eye(), cam.pos[2] - o[2])
     gl.uniform2f(uRot, cam.yaw, cam.pitch); gl.uniform1f(uAspect, innerWidth / innerHeight)
     gl.uniform1f(uAlpha, 1); draw(solid); draw(mobs)
     gl.enable(gl.BLEND); gl.depthMask(false); gl.uniform1f(uAlpha, 0.65); draw(liquid); gl.depthMask(true); gl.disable(gl.BLEND)
+    $('info').textContent = (state.manual ? 'YOU are playing' : 'bot: ' + state.task) + (debug ? `\n${fps} fps x${scale}\nXYZ ${state.pos.map(v => v.toFixed(2)).join(' / ')}` : '')
   }
   drawHud()
 }
@@ -253,13 +358,14 @@ async function loop (path, delay, use) {
   try {
     const res = await api(path)
     if (res.status === 401) { pw = prompt('Wrong password, try again') || ''; sessionStorage.setItem('pw', pw) }
-    else if (res.ok) use(await res.json())
+    else if (res.ok) use(await res.text())
     else $('info').textContent = await res.text()
   } catch { $('info').textContent = 'cannot reach the bot' }
   setTimeout(() => loop(path, delay, use), delay)
 }
 fetch(RAW + 'blocks_models.json').then(r => r.json()).then(m => { models = m; if (world) build() }).catch(() => { $('log').textContent = 'textures could not load, check your internet' })
-loop('/world', 700, w => { world = w; build(); if (state) buildMobs() })
+let worldText = ''
+loop('/world', 800, text => { if (text === worldText && world) return; worldText = text; world = JSON.parse(text); build() }) // only rebuild on change
 let botsShown = ''
 function showBots (bots) {
   const text = JSON.stringify(bots)
@@ -267,21 +373,20 @@ function showBots (bots) {
   botsShown = text
   $('bots').replaceChildren(...bots.map(b => new Option(`${b.id}. ${b.name} (${b.status})`, b.id, false, b.selected)))
 }
-const clearView = () => { state = world = null; cam.pos = null; lastTurn = 0; turn = [0, 0]; bag = false; $('win').style.display = 'none'; $('log').textContent = ''; gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT) }
+const clearView = () => { state = world = null; worldText = ''; skyAt = null; $('gl').style.background = ''; seen.clear(); cam.pos = null; lastTurn = 0; turn = [0, 0]; bag = false; $('win').style.display = 'none'; $('log').textContent = ''; gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT) }
 $('bots').onchange = async () => {
   for (const k of Object.keys(keys)) keys[k] = false
   attack(false); clearView()
   await api('/select?id=' + $('bots').value, {}).catch(() => {})
   $('bots').blur(); botsShown = ''
 }
-loop('/state', 100, s => {
+loop('/state', 60, text => {
+  const s = JSON.parse(text)
   showBots(s.bots)
   if (s.offline) { clearView(); $('info').textContent = 'this bot is not in the server'; return }
   state = s
   drawWindow()
-  $('info').textContent = s.manual ? 'YOU are playing' : 'bot: ' + s.task
-  $('log').textContent = s.chat.join('\n')
-  if (world) buildMobs()
+  $('log').textContent = s.chat.slice(innerHeight < 500 ? -4 : -8).join('\n')
 })
 frame()
 
@@ -335,15 +440,48 @@ function rotate (dx, dy) {
   turn[0] -= dx; turn[1] += p - cam.pitch; cam.pitch = p
 }
 let attacking = null
-const attack = down => { clearInterval(attacking); if (down) { act({ type: 'attack' }); attacking = setInterval(() => act({ type: 'attack' }), 600) } }
+const attack = down => {
+  clearInterval(attacking)
+  if (!down) return
+  const hit = () => { swingAt = performance.now(); act({ type: 'attack' }) }
+  hit(); attacking = setInterval(hit, 600)
+}
+const use = () => { swingAt = performance.now(); act({ type: 'use' }) }
 function hold (el, fn) {
   el.onpointerdown = e => { e.preventDefault(); el.setPointerCapture(e.pointerId); el.classList.add('down'); fn(true) }
   el.onpointerup = el.onpointercancel = () => { el.classList.remove('down'); fn(false) }
 }
 document.querySelectorAll('[data-k]').forEach(b => hold(b, d => press(b.dataset.k, d)))
 hold($('attack'), attack)
-hold($('use'), d => d && act({ type: 'use' }))
+hold($('use'), d => d && use())
+// sneak stays on until tapped again, like phone Minecraft
+$('sneak').onpointerdown = e => { e.preventDefault(); press('sneak', !keys.sneak); $('sneak').classList.toggle('down', !!keys.sneak) }
+// joystick: push all the way forward to run
+let stickId = null
+function stick (e) {
+  const r = $('stick').getBoundingClientRect()
+  let x = (e.clientX - r.left - r.width / 2) / (r.width / 2), y = (e.clientY - r.top - r.height / 2) / (r.height / 2)
+  const len = Math.hypot(x, y)
+  if (len > 1) { x /= len; y /= len }
+  $('knob').style.transform = `translate(${x * 40}px,${y * 40}px)`
+  press('forward', y < -0.35); press('back', y > 0.35); press('left', x < -0.35); press('right', x > 0.35)
+  const run = len > 1.15 && y < -0.7
+  press('sprint', run); $('stick').classList.toggle('run', run)
+}
+$('stick').onpointerdown = e => { e.preventDefault(); stickId = e.pointerId; $('stick').setPointerCapture(e.pointerId); stick(e) }
+$('stick').onpointermove = e => { if (e.pointerId === stickId) stick(e) }
+$('stick').onpointerup = $('stick').onpointercancel = () => {
+  stickId = null; $('knob').style.transform = ''; $('stick').classList.remove('run')
+  for (const k of ['forward', 'back', 'left', 'right', 'sprint']) press(k, false)
+}
 $('auto').onclick = () => act({ type: 'auto' })
+$('f3').onclick = () => { debug = !debug }
+$('full').onclick = () => {
+  if (document.fullscreenElement) return document.exitFullscreen()
+  document.documentElement.requestFullscreen?.().then(() => screen.orientation?.lock?.('landscape')).catch(() => {})
+}
+if (matchMedia('(pointer: coarse)').matches) document.body.classList.add('touch')
+addEventListener('touchstart', () => document.body.classList.add('touch'), { once: true })
 const chat = () => { $('chat').style.display = 'block'; $('chat').focus() }
 $('talk').onclick = chat
 $('chat').onkeydown = e => {
@@ -351,35 +489,64 @@ $('chat').onkeydown = e => {
   if (e.key === 'Enter' && $('chat').value) act({ type: 'chat', text: $('chat').value })
   $('chat').value = ''; $('chat').style.display = 'none'; $('chat').blur(); e.stopPropagation()
 }
+// mouse on a computer; on a phone: drag to look, tap to use, hold to break
 let drag = null
 const cv = $('gl')
 cv.oncontextmenu = e => e.preventDefault()
 cv.onpointerdown = e => {
   if (e.pointerType === 'mouse') {
     if (document.pointerLockElement !== cv) return cv.requestPointerLock()
-    if (e.button === 0) attack(true); else if (e.button === 2) act({ type: 'use' })
+    if (e.button === 0) attack(true); else if (e.button === 2) use()
     return
   }
-  // tap a hotbar slot, or drag to look around
+  // tap a hotbar slot, or touch the world
   const left = innerWidth / 2 - 91 * K
   if (e.clientY > innerHeight - 26 * K && e.clientX >= left && e.clientX < left + 182 * K) return act({ type: 'slot', slot: Math.floor((e.clientX - left - K) / (20 * K)) })
-  cv.setPointerCapture(e.pointerId); drag = [e.pointerId, e.clientX, e.clientY]
+  if (drag) return
+  cv.setPointerCapture(e.pointerId)
+  const d = drag = { id: e.pointerId, x: e.clientX, y: e.clientY, far: 0, at: Date.now(), breaking: false }
+  d.timer = setTimeout(() => { if (drag === d && d.far < 12) { d.breaking = true; attack(true) } }, 350)
 }
-cv.onpointerup = cv.onpointercancel = e => { if (e.pointerType === 'mouse') attack(false); else if (drag?.[0] === e.pointerId) drag = null }
+cv.onpointerup = cv.onpointercancel = e => {
+  if (e.pointerType === 'mouse') return attack(false)
+  if (drag?.id !== e.pointerId) return
+  clearTimeout(drag.timer)
+  if (drag.breaking) attack(false); else if (drag.far < 12 && Date.now() - drag.at < 350 && e.type === 'pointerup') use()
+  drag = null
+}
 cv.onpointermove = e => {
-  if (e.pointerType === 'mouse') { if (document.pointerLockElement === cv) rotate(e.movementX * 0.0025, e.movementY * 0.0025) } else if (drag?.[0] === e.pointerId) { rotate((e.clientX - drag[1]) * 0.006, (e.clientY - drag[2]) * 0.006); drag = [e.pointerId, e.clientX, e.clientY] }
+  if (e.pointerType === 'mouse') { if (document.pointerLockElement === cv) rotate(e.movementX * 0.0025, e.movementY * 0.0025); return }
+  if (drag?.id !== e.pointerId) return
+  drag.far += Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y)
+  rotate((e.clientX - drag.x) * 0.006, (e.clientY - drag.y) * 0.006)
+  drag.x = e.clientX; drag.y = e.clientY
 }
 onwheel = e => state && act({ type: 'slot', slot: (state.slot + Math.sign(e.deltaY) + 9) % 9 })
-const MAP = { w: 'forward', s: 'back', a: 'left', d: 'right', ' ': 'jump', shift: 'sneak', control: 'sprint' }
+// by physical key, so it works on any keyboard language. WASD or the arrows
+const MAP = { KeyW: 'forward', ArrowUp: 'forward', KeyS: 'back', ArrowDown: 'back', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', Space: 'jump', ShiftLeft: 'sneak', ShiftRight: 'sneak', ControlLeft: 'sprint', ControlRight: 'sprint', KeyR: 'sprint' }
+// phone keyboards often send no physical key, only the letter
+const code = e => e.code || ({ w: 'KeyW', a: 'KeyA', s: 'KeyS', d: 'KeyD', ' ': 'Space' })[e.key.toLowerCase()] || e.key
+let tapped = 0
 onkeydown = e => {
   if (e.target.id === 'chat') return
-  const k = e.key.toLowerCase()
-  if (k === 'e') return $('bag').onclick()
-  if (k === 'escape') return closeWindow()
-  if (MAP[k]) { e.preventDefault(); press(MAP[k], true) }
-  if (k === 't' || k === '/') { e.preventDefault(); chat(); if (k === '/') $('chat').value = '/' }
-  if (k >= '1' && k <= '9') act({ type: 'slot', slot: k - 1 })
+  const k = code(e), key = e.key.toLowerCase()
+  if (k === 'F3') { e.preventDefault(); debug = !debug; return }
+  if (key === 'e') return $('bag').onclick()
+  if (key === 'escape') return closeWindow()
+  if (MAP[k]) {
+    e.preventDefault()
+    // tap forward twice to run
+    if (MAP[k] === 'forward' && !e.repeat && !keys.forward) { if (Date.now() - tapped < 300) press('sprint', true); tapped = Date.now() }
+    press(MAP[k], true)
+  }
+  if (key === 't' || key === '/') { e.preventDefault(); chat(); if (key === '/') $('chat').value = '/' }
+  if (key >= '1' && key <= '9') act({ type: 'slot', slot: key - 1 })
 }
-onkeyup = e => { const k = e.key.toLowerCase(); if (MAP[k]) press(MAP[k], false) }
+onkeyup = e => {
+  const k = code(e)
+  if (!MAP[k]) return
+  press(MAP[k], false)
+  if (MAP[k] === 'forward') press('sprint', false)
+}
 onblur = () => { for (const k of Object.keys(keys)) press(k, false); attack(false) }
 </script>

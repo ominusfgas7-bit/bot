@@ -1,3 +1,4 @@
+require('./collisionFix') // has to load before mineflayer
 const mineflayer = require('mineflayer')
 const cfg = require('./config.json')
 const { log } = require('./util')
@@ -124,7 +125,7 @@ function start () {
   log.all = false
   fleet.start(server, createMain)
   require('./web/server').start()
-  log('console', 'ready. type .help')
+  require('./console').boot()
 }
 // the bots only join once a Google Drive works (turn off with features.requireDrive: false)
 async function gate () {

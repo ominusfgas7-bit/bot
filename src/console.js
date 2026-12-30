@@ -9,11 +9,12 @@ const fleet = require('./fleet')
 
 const HELP = `commands:
   .status            all bots and what they do
+  .startall          start every enabled bot, 1-10s apart
   .bot start 2       start a bot (or: all)
   .bot stop 2        stop a bot (or: all)
   .bot use 2         which bot you type as and see on the web page
   .chat              show game chat and allow typing. Again to lock it
-  .clear             clear this console
+  .clear             clear and show the endpoint
   .mode 1 | 2 | 3    bot 1: pvp practice, afk, survival
   .practice pvp 30   practice with a radius  (.practice off)
   .mine oak_log 8    .house  .cancel   (bot 1)
@@ -23,23 +24,60 @@ const HELP = `commands:
   .resetlogin        forget the saved /login password
   .drive <url> <pw>  .login  .googleclient <id> <secret>  .ai <key> <model>`
 
+// the screen people see: just the endpoint panel, redrawn every 2 minutes
+const started = Date.now()
+let publicIp = process.env.SERVER_IP && process.env.SERVER_IP !== '0.0.0.0' ? process.env.SERVER_IP : null
+let redraw = null
+function panel () {
+  const port = process.env.WEB_PORT || process.env.SERVER_PORT || 8080
+  const min = Math.floor((Date.now() - started) / 60000)
+  process.stdout.write('\x1b[2J\x1b[3J\x1b[H')
+  const line = '=================================================='
+  console.log([
+    line,
+    '  Soldan AI  |  API server',
+    `  endpoint : http://${publicIp || '<server-ip>'}:${port}`,
+    `  status   : online   uptime ${Math.floor(min / 1440)}d ${Math.floor(min / 60) % 24}h ${min % 60}m`,
+    line
+  ].join('\n'))
+}
+function later (ms) {
+  clearTimeout(redraw)
+  redraw = setTimeout(() => { panel(); later(120000) }, ms)
+}
+function screen () { panel(); later(120000) }
+async function boot () {
+  if (!publicIp) {
+    try {
+      const res = await fetch('https://api.ipify.org', { signal: AbortSignal.timeout(4000) })
+      const text = (await res.text()).trim()
+      if (res.ok && /^[\d.]{7,15}$/.test(text)) publicIp = text
+    } catch {}
+  }
+  screen()
+}
+
 readline.createInterface({ input: process.stdin }).on('line', line => {
   const text = line.trim()
   if (!text || modes.command(text)) return
   if (text === '.help') return log('help', HELP)
-  if (text === '.clear') return process.stdout.write('\x1b[2J\x1b[3J\x1b[H')
+  if (text === '.clear') return screen()
+  if (text === '.startall') {
+    const list = fleet.startAll()
+    return log('console', list.length ? `starting ${list.length} bots, 1-10 seconds apart` : 'every enabled bot is already in')
+  }
   if (text === '.chat') {
     log.chat = !log.chat
     return log('console', log.chat ? `chat on: you are typing as ${fleet.selected()?.name}. .chat to turn off` : 'chat off')
   }
   if (text === '.logs') { log.all = !log.all; return log('console', log.all ? 'showing everything' : 'quiet again') }
-  if (text === '.status') return status()
+  if (text === '.status') { status(); return later(20000) } // back to the panel after 20s
   if (text.startsWith('.bot')) {
     const [, what, which] = text.split(/\s+/)
-    if (what === 'use') return log('console', fleet.use(which) ? `now using ${fleet.selected().name}` : 'no such bot, use 1 to 40')
-    if ((what !== 'start' && what !== 'stop') || !which) return log('console', 'use: .bot start|stop <1-40 or all>  or  .bot use <1-40>')
+    if (what === 'use') return log('console', fleet.use(which) ? `now using ${fleet.selected().name}` : 'no such bot, use 1 to 250')
+    if ((what !== 'start' && what !== 'stop') || !which) return log('console', 'use: .bot start|stop <1-250 or all>  or  .bot use <1-250>')
     const list = what === 'start' ? fleet.startBot(which) : fleet.stopBot(which)
-    if (!list.length) return log('console', 'no such bot, use 1 to 40 or all')
+    if (!list.length) return log('console', 'no such bot, use 1 to 250 or all')
     return log('console', `${what === 'start' ? (which === 'all' ? 'queued to join' : 'joining now') : 'stopped'}: ${list.map(s => s.name).join(', ')}`)
   }
   if (text.startsWith('.googleclient ')) {
@@ -117,7 +155,7 @@ function status () {
   log('console', `bot 1: ${doing} | food ${bot.food} | ${bag}`)
 }
 
-module.exports = (bot, ctx) => {
+function attach (bot, ctx) {
   modes.attach(bot, ctx)
   // prints only when the task changes
   ctx.task = name => { if (ctx.current !== name) { ctx.current = name; log('task', name) } }
@@ -131,3 +169,5 @@ module.exports = (bot, ctx) => {
   bot.on('playerCollect', (who, item) => { if (who === bot.entity) log.file('pickup', item.getDroppedItem?.()?.name || 'item') })
   bot.on('kicked', reason => log.file('kick', JSON.stringify(reason)))
 }
+module.exports = attach
+module.exports.boot = boot

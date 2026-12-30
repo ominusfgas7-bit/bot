@@ -1,12 +1,13 @@
 // play as the bot from a browser. Password protected, started with `.web <password>` in the console.
 const http = require('http')
 const fs = require('fs')
+const zlib = require('zlib')
 const path = require('path')
 const { Vec3 } = require('vec3')
 const { log } = require('../util')
 
 const CONFIG = path.join(__dirname, '../../data/web.json')
-const R = 20, DOWN = 8, UP = 12 // size of the world slice sent to the browser
+const R = 24, DOWN = 10, UP = 14 // size of the world slice sent to the browser
 let bot = null, ctx = null, server = null, lastSeen = 0, lastInput = 0, fails = [], cache = null
 const fleet = require('../fleet')
 
@@ -33,22 +34,33 @@ function follow () {
   release()
   bot = s?.bot || null; ctx = s?.ctx || null; cache = null
 }
-const botList = () => fleet.list().map(s => ({ id: s.id, name: s.name, status: s.status, selected: s === fleet.selected() }))
+const botList = () => fleet.list().filter(s => s.status !== 'off' || s === fleet.selected()).map(s => ({ id: s.id, name: s.name, status: s.status, selected: s === fleet.selected() }))
 // the blocks around the bot, with their real shapes (slabs, stairs...)
 function world () {
-  if (cache && Date.now() - cache.time < 600) return cache.data
+  if (cache && Date.now() - cache.time < 800) return cache.data
   const o = bot.entity.position.floored().offset(-R, -DOWN, -R)
   const palette = [{ n: 'air', b: [] }], ids = new Map([['air', 0]]), cells = []
   const p = new Vec3(0, 0, 0)
+  // look shapes up once per block state: building a Block for every cell would stall the bot
+  const states = new Map()
   for (let y = 0; y < DOWN + UP; y++) {
     for (let z = 0; z <= R * 2; z++) {
       for (let x = 0; x <= R * 2; x++) {
         p.x = o.x + x; p.y = o.y + y; p.z = o.z + z
-        const block = bot.blockAt(p, false)
-        const air = !block || /(^|_)air$/.test(block.name)
-        const key = air ? 'air' : block.name + JSON.stringify(block.shapes)
-        if (!ids.has(key)) { ids.set(key, palette.length); palette.push({ n: block.name, b: block.shapes }) }
-        cells.push(ids.get(key))
+        const state = bot.world.getBlockStateId(p)
+        let id = states.get(state)
+        if (id === undefined) {
+          const block = bot.blockAt(p, false)
+          if (!block) { cells.push(0); continue } // chunk not loaded
+          if (/(^|_)air$/.test(block.name)) id = 0
+          else {
+            const key = block.name + JSON.stringify(block.shapes)
+            if (!ids.has(key)) { ids.set(key, palette.length); palette.push({ n: block.name, b: block.shapes }) }
+            id = ids.get(key)
+          }
+          states.set(state, id)
+        }
+        cells.push(id)
       }
     }
   }
@@ -76,7 +88,7 @@ function snapshot () {
     manual: !!ctx.manual, task: ctx.current || '', slot: bot.quickBarSlot, chat: fleet.selected().chat, window: windowView(), bots: botList(),
     hotbar: bot.inventory.slots.slice(36, 45).map(i => i && { name: i.name, count: i.count }),
     entities: Object.values(bot.entities).filter(e => e !== bot.entity && e.position.distanceTo(me) < R)
-      .map(e => ({ name: e.username || e.name, player: e.type === 'player', item: e.name === 'item', h: e.height || 1.8, w: e.width || 0.6, yaw: e.yaw, pos: [e.position.x, e.position.y, e.position.z] }))
+      .map(e => ({ id: e.id, pitch: e.pitch || 0, name: e.username || e.name, player: e.type === 'player', item: e.name === 'item', h: e.height || 1.8, w: e.width || 0.6, yaw: e.yaw, pos: [e.position.x, e.position.y, e.position.z] }))
   }
 }
 const looking = () => bot.entityAtCursor?.(3.5)
@@ -144,7 +156,12 @@ function handler (req, res) {
     if (url.pathname === '/state') return send(200, 'application/json', JSON.stringify({ offline: true, bots: botList() }))
     return send(503, 'text/plain', 'this bot is not in the server')
   }
-  if (url.pathname === '/world') return send(200, 'application/json', world())
+  if (url.pathname === '/world') {
+    // a few KB instead of a few hundred on the wire
+    if (!/gzip/.test(req.headers['accept-encoding'])) return send(200, 'application/json', world())
+    res.writeHead(200, { 'content-type': 'application/json', 'content-encoding': 'gzip', 'cache-control': 'no-store' })
+    return res.end(zlib.gzipSync(world(), { level: 1 }))
+  }
   if (url.pathname === '/state') return send(200, 'application/json', JSON.stringify(snapshot()))
   if (url.pathname === '/act' && req.method === 'POST') {
     let body = ''

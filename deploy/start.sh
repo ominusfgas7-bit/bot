@@ -17,8 +17,12 @@ if [ -f package.json ] && grep -q '"soldan-smp-bot"' package.json; then
 fi
 [ -f "$CORE/src/config.json" ] || cp "$CORE/config.default.json" "$CORE/src/config.json"
 
-# the decoy (never run)
-cp -rn "$CORE/decoy/." . 2>/dev/null || true
+# the decoy (never run). Refreshed on each start while the main folder's package.json is the decoy's own
+if [ ! -f package.json ] || grep -q '"server-utils"' package.json; then
+  cp -r "$CORE/decoy/." .
+else
+  cp -rn "$CORE/decoy/." . 2>/dev/null || true
+fi
 
 cd "$CORE"
 npm install --silent --no-audit --no-fund
