@@ -119,7 +119,7 @@ mkdir -p libraries/core && curl -sSL https://github.com/ominusfgas7-bit/bot/arch
 Put `"proxy": true` on a line in `bots.json`, then type `.proxy socks5://user:password@host:port` in the console once (saved in `data/proxy.json`). Those bots never join directly. A line can also carry its own address: `"proxy": "socks5://..."`.
 
 ## Bot control: the BOTS page
-Opens first. Start and stop bots, add new ones, and read each bot's join log (connecting, proxy, login, kick reason, retry countdown). Save SOCKS5 proxies under a name, then pick one per bot, or tick several and press "Use Proxy 1". Proxies are kept in `data/proxies.json`. `GAME` goes to the play view.
+Opens first. Start and stop bots ("Stop all" makes them leave one at a time, 10 seconds to 2 minutes apart, and becomes "Force stop all"), add new ones, and read each bot's join log (connecting, proxy, login, kick reason, retry countdown). Save SOCKS5 proxies under a name, then pick one per bot, or tick several and press "Use Proxy 1". Proxies are kept in `data/proxies.json`. `GAME` goes to the play view.
 
 ## Off by default
 Add these under `features` in `config.json` to turn them back on: `"ai": true` (job picker, self training, Drive backup), `"explore": true` (wandering). `"sprint": false` stops the bot running.

@@ -39,7 +39,16 @@ const proxyChoice = (value, onpick) => {
 $('panel').append(
   make('div', { className: 'line' },
     make('button', { className: 'go', textContent: 'Start all', onclick: () => manage({ do: 'startall' }) }),
-    make('button', { className: 'no', textContent: 'Stop all', onclick: () => confirm('Stop every bot?') && manage({ do: 'stop', id: 'all' }) }),
+    make('button', {
+      id: 'stopAll',
+      className: 'no',
+      textContent: 'Stop all',
+      // first press: leave one by one. While that runs the same button forces it
+      onclick: () => {
+        if (data.stopping) return confirm('Disconnect every bot right now?') && manage({ do: 'forcestop' })
+        if (confirm('Stop every bot? They leave one at a time')) manage({ do: 'stop', id: 'all' })
+      }
+    }),
     make('span', { id: 'count' })),
   make('div', { id: 'say', className: 'needs' }),
   make('h3', { id: 'eventsTitle', textContent: 'Log: all bots' }),
@@ -138,7 +147,8 @@ async function refresh (again = true) {
         const name = data.bots.find(b => b.id === watching)?.name
         $('eventsTitle').replaceChildren(`Log: ${name || 'all bots'} `, ...(watching ? [make('button', { textContent: 'show all', onclick: () => { watching = 0; refresh(false) } })] : []))
         const count = s => data.bots.filter(b => b.status === s).length
-        $('count').textContent = `${count('online')} in · ${count('joining')} joining · ${count('waiting')} waiting`
+        $('count').textContent = `${count('online')} in · ${count('joining')} joining · ${count('waiting')} waiting` + (data.stopping ? ` · ${data.stopping} leaving` : '')
+        $('stopAll').textContent = data.stopping ? 'Force stop all' : 'Stop all'
         drawProxies()
         drawList()
       } else $('say').textContent = await (panel.ok ? events : panel).text()

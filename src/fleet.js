@@ -14,7 +14,7 @@ const MAX = 500
 const T = { gapMin: 10000, gapMax: 120000, fastMin: 1000, fastMax: 10000, retry: 30000, stable: 60000, rest: 24 * 3600000, tries: 3, tick: 5000, timeout: 60000 }
 
 const read = (file, fallback) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) } catch { return fallback } }
-let slots = [], server = null, makeMain = null, chosen = 1, nextJoin = 0, timer = null, fastTimer = null
+let slots = [], server = null, makeMain = null, chosen = 1, nextJoin = 0, timer = null, fastTimer = null, stopTimer = null
 
 // ---------- what happened, for bot control
 const activity = []
@@ -236,6 +236,7 @@ function fastStep () {
   if (queue.length > 1) fastTimer = setTimeout(fastStep, rand(T.fastMin, T.fastMax))
 }
 function startAll () {
+  for (const s of slots) if (s.leaving) Object.assign(s, { leaving: false, stopped: false }) // changed your mind
   const list = slots.filter(s => s.enabled && !s.bot)
   for (const s of list) {
     Object.assign(s, { stopped: false, rested: false, fails: 0, until: 0, readyAt: 0, status: 'waiting', fast: true })
@@ -284,7 +285,7 @@ function pick (which) {
 function startBot (which) {
   const list = pick(which)
   for (const s of list) {
-    s.stopped = false; s.rested = false; s.fails = 0; s.until = 0; s.readyAt = 0; s.fast = false
+    s.stopped = false; s.leaving = false; s.rested = false; s.fails = 0; s.until = 0; s.readyAt = 0; s.fast = false
     if (!s.enabled) { s.enabled = true; saveLine(s) } // so it comes back after a restart
     if (s.bot) continue
     s.status = 'waiting'
@@ -298,12 +299,29 @@ function stopBot (which) {
   const list = pick(which)
   for (const s of list) {
     const was = s.status
-    s.stopped = true; s.status = 'stopped'; s.fast = false; s.again = false
+    s.stopped = true; s.status = 'stopped'; s.fast = false; s.again = false; s.leaving = false
     if (was !== 'stopped') note(s, 'stopped by you')
     drop(s)
   }
   if (list.length) remember()
   return list
+}
+// Stop all from bot control: they leave one at a time, like players do. Nothing new joins meanwhile
+function stopSlow () {
+  for (const s of pick('all')) {
+    if (s.status !== 'online' || !s.bot) { stopBot(s.id); continue } // not in yet: just cancel
+    s.stopped = true; s.leaving = true; s.fast = false; s.again = false
+    note(s, 'will leave soon')
+  }
+  remember()
+  if (!stopTimer) stopStep()
+}
+function stopStep () {
+  stopTimer = null
+  const queue = slots.filter(s => s.leaving && s.bot)
+  if (!queue.length) return
+  stopBot(queue[Math.floor(Math.random() * queue.length)].id)
+  if (queue.length > 1) stopTimer = setTimeout(stopStep, rand(T.gapMin, T.gapMax))
 }
 function use (id) {
   if (!slots.some(s => s.id === Number(id))) return false
@@ -335,16 +353,17 @@ function describe (s) {
 // everything bot control shows. Proxy passwords never leave the server
 function panel () {
   return {
-    bots: slots.map(s => ({ id: s.id, name: s.name, status: s.status, proxy: proxyName(s), wait: waitText(s), up: uptimeText(s), last: s.events[s.events.length - 1]?.text || '' })),
+    bots: slots.map(s => ({ id: s.id, name: s.name, status: s.status, proxy: proxyName(s), wait: s.leaving ? 'leaving soon' : waitText(s), up: uptimeText(s), last: s.events[s.events.length - 1]?.text || '' })),
+    stopping: slots.filter(s => s.leaving && s.bot).length,
     proxies: proxies().map(p => ({ name: p.name, address: p.url.replace(/\/\/.*@/, '//***@') }))
   }
 }
 const events = id => id ? slots.find(s => s.id === Number(id))?.events || [] : activity
 
 module.exports = {
-  start, startBot, startAll, stopBot, addBot, setProxy, addProxy, removeProxy, assignProxy, panel, events, use, describe, T,
+  start, startBot, startAll, stopBot, stopSlow, addBot, setProxy, addProxy, removeProxy, assignProxy, panel, events, use, describe, T,
   list: () => slots,
   selected: () => slots.find(s => s.id === chosen),
   main: () => slots[0],
-  stop: () => { clearInterval(timer); clearTimeout(fastTimer) }
+  stop: () => { clearInterval(timer); clearTimeout(fastTimer); clearTimeout(stopTimer) }
 }

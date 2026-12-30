@@ -155,7 +155,8 @@ function receive (req, res, use) {
 // start, stop and add bots, and the proxy list
 function manage (a) {
   if (a.do === 'start') fleet.startBot(a.id)
-  else if (a.do === 'stop') fleet.stopBot(a.id)
+  else if (a.do === 'stop') a.id === 'all' ? fleet.stopSlow() : fleet.stopBot(a.id)
+  else if (a.do === 'forcestop') fleet.stopBot('all')
   else if (a.do === 'startall') fleet.startAll()
   else if (a.do === 'add') return fleet.addBot(a.name, a.proxy)
   else if (a.do === 'proxy') { for (const id of [].concat(a.id)) fleet.assignProxy(id, a.proxy) } else if (a.do === 'addproxy') return { name: fleet.addProxy(String(a.url || '').trim(), a.name) }
