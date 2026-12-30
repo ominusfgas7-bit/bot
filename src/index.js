@@ -121,6 +121,19 @@ function createMain (options) {
 
 process.on('unhandledRejection', e => { log('bot', 'unhandled: ' + e.message); log.file('stack', e.stack) })
 process.on('uncaughtException', e => { log('bot', 'crash: ' + e.message); log.file('stack', e.stack); process.exit(1) })
+// Pterodactyl's Stop button: bots leave one by one first. Press it again to force it
+let pressed = 0
+function shutdown () {
+  if (Date.now() - pressed < 1500) return // the same press can arrive twice
+  pressed = Date.now()
+  const left = fleet.shutdown(() => process.exit(0))
+  if (left === null) log('console', 'forcing: disconnecting every bot')
+  else log('console', `stopping: ${left} bot(s) leave one at a time. Press Stop again to force it`)
+}
+process.on('SIGINT', shutdown)
+process.on('SIGTERM', shutdown)
+process.on('stopbots', shutdown) // "stop" typed in the console
+
 function start () {
   log.all = false
   fleet.start(server, createMain)

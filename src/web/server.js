@@ -145,9 +145,9 @@ function zipped (req, res, json) {
 function receive (req, res, use) {
   let body = ''
   req.on('data', c => { body += c; if (body.length > 4000) req.destroy() })
-  req.on('end', () => {
+  req.on('end', async () => {
     let out
-    try { out = use(JSON.parse(body)) } catch (e) { out = { error: e.message === 'Invalid URL' ? 'proxy must look like socks5://user:password@host:port' : e.message } }
+    try { out = await use(JSON.parse(body)) } catch (e) { out = { error: e.message === 'Invalid URL' ? 'proxy must look like socks5://user:password@host:port' : e.message } }
     res.writeHead(200, { 'content-type': 'application/json' })
     res.end(JSON.stringify(out || {}))
   })
@@ -158,6 +158,12 @@ function manage (a) {
   else if (a.do === 'stop') a.id === 'all' ? fleet.stopSlow() : fleet.stopBot(a.id)
   else if (a.do === 'forcestop') fleet.stopBot('all')
   else if (a.do === 'startall') fleet.startAll()
+  else if (a.do === 'restart') fleet.restartBot(a.id)
+  else if (a.do === 'auto') fleet.setAuto(a.id, a.on)
+  else if (a.do === 'say') return fleet.say([].concat(a.id).map(Number), a.text)
+  else if (a.do === 'testproxy') return fleet.testProxy(a.name)
+  else if (a.do === 'settings') fleet.setSettings(a.settings)
+  else if (a.do === 'mode') { if (['practice', 'afk', 'survival'].includes(a.mode)) require('../modes').set(a.mode) }
   else if (a.do === 'add') return fleet.addBot(a.name, a.proxy)
   else if (a.do === 'proxy') { for (const id of [].concat(a.id)) fleet.assignProxy(id, a.proxy) } else if (a.do === 'addproxy') return { name: fleet.addProxy(String(a.url || '').trim(), a.name) }
   else if (a.do === 'removeproxy') fleet.removeProxy(a.name)

@@ -11,10 +11,26 @@ const MEMORY = path.join(ROOT, 'data/fleet.json') // stops and 24h waits survive
 const PROXIES = path.join(ROOT, 'data/proxies.json') // added from bot control or .proxy, never in git
 const PAD = 250 // a new bots.json has this many lines
 const MAX = 500
-const T = { gapMin: 10000, gapMax: 120000, fastMin: 1000, fastMax: 10000, retry: 30000, stable: 60000, rest: 24 * 3600000, tries: 3, tick: 5000, timeout: 60000 }
+const T = { gapMin: 10000, gapMax: 120000, fastMin: 1000, fastMax: 10000, retry: 30000, stable: 60000, rest: 24 * 3600000, tries: 3, tick: 5000, timeout: 60000, stopMin: 10000, stopMax: 120000 }
 
 const read = (file, fallback) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) } catch { return fallback } }
-let slots = [], server = null, makeMain = null, chosen = 1, nextJoin = 0, timer = null, fastTimer = null, stopTimer = null
+// timings you can change in bot control, in seconds (tries is a count)
+const SETTINGS = path.join(ROOT, 'data/settings.json')
+const KEYS = { joinMin: 'gapMin', joinMax: 'gapMax', startMin: 'fastMin', startMax: 'fastMax', stopMin: 'stopMin', stopMax: 'stopMax', tries: 'tries' }
+const scale = key => key === 'tries' ? 1 : 1000
+const settings = () => Object.fromEntries(Object.entries(KEYS).map(([key, t]) => [key, T[t] / scale(key)]))
+function setSettings (next) {
+  for (const [key, t] of Object.entries(KEYS)) {
+    const value = Number(next?.[key])
+    if (next?.[key] !== '' && Number.isFinite(value)) T[t] = Math.min(Math.max(value, 1), key === 'tries' ? 20 : 3600) * scale(key)
+  }
+  for (const [low, high] of [['gapMin', 'gapMax'], ['fastMin', 'fastMax'], ['stopMin', 'stopMax']]) T[high] = Math.max(T[high], T[low])
+  nextJoin = 0
+  fs.mkdirSync(path.dirname(SETTINGS), { recursive: true })
+  fs.writeFileSync(SETTINGS, JSON.stringify(settings()))
+}
+
+let slots = [], server = null, makeMain = null, chosen = 1, nextJoin = 0, timer = null, fastTimer = null, stopTimer = null, closing = false
 
 // ---------- what happened, for bot control
 const activity = []
@@ -65,6 +81,7 @@ function saveLine (s) {
   writeList(list)
 }
 function remember () {
+  if (closing) return // a server stop is not you stopping the bots: they come back on the next start
   fs.mkdirSync(path.dirname(MEMORY), { recursive: true })
   fs.writeFileSync(MEMORY, JSON.stringify(Object.fromEntries(slots.map(s => [s.name, { stopped: s.stopped, rested: s.rested, until: s.until }]))))
 }
@@ -236,6 +253,7 @@ function fastStep () {
   if (queue.length > 1) fastTimer = setTimeout(fastStep, rand(T.fastMin, T.fastMax))
 }
 function startAll () {
+  if (closing) return []
   for (const s of slots) if (s.leaving) Object.assign(s, { leaving: false, stopped: false }) // changed your mind
   const list = slots.filter(s => s.enabled && !s.bot)
   for (const s of list) {
@@ -256,6 +274,7 @@ function makeSlot (b, i, old = {}) {
 function start (serverOptions, main) {
   server = { ...serverOptions, logErrors: false }; makeMain = main
   const memory = read(MEMORY, {})
+  if (fs.existsSync(SETTINGS)) setSettings(read(SETTINGS, {}))
   slots = loadList(server.username).map((b, i) => makeSlot(b, i, memory[b.name]))
   timer = setInterval(tick, T.tick)
   tick()
@@ -283,7 +302,7 @@ function pick (which) {
   return slots.filter(s => s.id === Number(which))
 }
 function startBot (which) {
-  const list = pick(which)
+  const list = closing ? [] : pick(which)
   for (const s of list) {
     s.stopped = false; s.leaving = false; s.rested = false; s.fails = 0; s.until = 0; s.readyAt = 0; s.fast = false
     if (!s.enabled) { s.enabled = true; saveLine(s) } // so it comes back after a restart
@@ -321,7 +340,53 @@ function stopStep () {
   const queue = slots.filter(s => s.leaving && s.bot)
   if (!queue.length) return
   stopBot(queue[Math.floor(Math.random() * queue.length)].id)
-  if (queue.length > 1) stopTimer = setTimeout(stopStep, rand(T.gapMin, T.gapMax))
+  if (queue.length > 1) stopTimer = setTimeout(stopStep, rand(T.stopMin, T.stopMax))
+}
+function restartBot (id) {
+  const s = slots.find(s => s.id === Number(id))
+  if (!s) return
+  if (!s.bot) return startBot(id)
+  note(s, 'restarting')
+  Object.assign(s, { again: true, stopped: false, leaving: false })
+  drop(s)
+}
+// join with Start all and after a server restart, or not
+function setAuto (id, on) {
+  const s = slots.find(s => s.id === Number(id))
+  if (!s) return
+  s.enabled = !!on
+  if (!s.bot && s.status !== 'stopped') s.status = on ? 'waiting' : 'off'
+  saveLine(s)
+}
+// chat or a command from one or many bots, spread out so it isn't counted as spam
+function say (ids, text) {
+  text = String(text || '').trim().slice(0, 200)
+  if (!text) return { error: 'type something first' }
+  const list = slots.filter(s => ids.includes(s.id) && s.bot?.entity)
+  list.forEach((s, n) => setTimeout(() => {
+    if (!s.bot?.entity) return
+    s.bot.chat(text)
+    note(s, 'you said: ' + text.replace(/^\/(l|login|reg|register)\b.*/i, '/$1 ***'))
+  }, n * rand(700, 1500)))
+  return list.length ? { sent: list.length } : { error: 'none of those bots is in the server' }
+}
+function testProxy (name) {
+  const p = proxies().find(p => p.name === name)
+  if (!p) return { error: 'no such proxy' }
+  return require('./proxy').test(p.url, server).then(ms => ({ ok: `${name} reaches the server in ${ms} ms` }), e => ({ error: `${name} failed: ${e.message}` }))
+}
+// the server is being stopped: leave one at a time, then call done. A second call forces it
+function shutdown (done) {
+  if (closing) {
+    stopBot('all')
+    setTimeout(done, 1500)
+    return null
+  }
+  closing = true
+  clearInterval(timer); clearTimeout(fastTimer)
+  stopSlow()
+  setInterval(() => { if (!slots.some(s => s.bot)) done() }, 500)
+  return slots.filter(s => s.bot).length
 }
 function use (id) {
   if (!slots.some(s => s.id === Number(id))) return false
@@ -353,7 +418,11 @@ function describe (s) {
 // everything bot control shows. Proxy passwords never leave the server
 function panel () {
   return {
-    bots: slots.map(s => ({ id: s.id, name: s.name, status: s.status, proxy: proxyName(s), wait: s.leaving ? 'leaving soon' : waitText(s), up: uptimeText(s), last: s.events[s.events.length - 1]?.text || '' })),
+    bots: slots.map(s => ({ id: s.id, name: s.name, status: s.status, proxy: proxyName(s), wait: s.leaving ? 'leaving soon' : waitText(s), up: uptimeText(s), auto: s.enabled, hp: s.bot?.entity ? Math.round(s.bot.health) : null, at: s.bot?.entity ? String(s.bot.entity.position.floored()) : '', last: s.events[s.events.length - 1]?.text || '' })),
+    settings: settings(),
+    mode: require('./modes').get(),
+    server: server ? `${server.host}:${server.port}` : '',
+    closing,
     stopping: slots.filter(s => s.leaving && s.bot).length,
     proxies: proxies().map(p => ({ name: p.name, address: p.url.replace(/\/\/.*@/, '//***@') }))
   }
@@ -361,7 +430,7 @@ function panel () {
 const events = id => id ? slots.find(s => s.id === Number(id))?.events || [] : activity
 
 module.exports = {
-  start, startBot, startAll, stopBot, stopSlow, addBot, setProxy, addProxy, removeProxy, assignProxy, panel, events, use, describe, T,
+  start, startBot, startAll, stopBot, stopSlow, shutdown, restartBot, setAuto, say, testProxy, setSettings, addBot, setProxy, addProxy, removeProxy, assignProxy, panel, events, use, describe, T,
   list: () => slots,
   selected: () => slots.find(s => s.id === chosen),
   main: () => slots[0],

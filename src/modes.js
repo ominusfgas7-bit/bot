@@ -35,4 +35,4 @@ function attach (newBot, newCtx) {
   bot = newBot; ctx = newCtx
   apply()
 }
-module.exports = { attach, command, set }
+module.exports = { attach, command, set, get: () => current }

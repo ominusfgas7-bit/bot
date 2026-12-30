@@ -9,6 +9,7 @@ const fleet = require('./fleet')
 
 const HELP = `commands:
   .status            all bots and what they do
+  stop               bots leave one by one, then exit (twice: at once)
   .startall          start every enabled bot, 1-10s apart
   .proxy <socks5://user:pass@host:port>  for the bots marked "proxy": true
   .bot start 2       start a bot (or: all)
@@ -61,6 +62,7 @@ async function boot () {
 readline.createInterface({ input: process.stdin }).on('line', line => {
   const text = line.trim()
   if (!text || modes.command(text)) return
+  if (text === '.stop' || ((text === 'stop' || text === 'end') && !log.chat)) return process.emit('stopbots')
   if (text === '.help') return log('help', HELP)
   if (text === '.clear') return screen()
   if (text.startsWith('.proxy')) {

@@ -118,8 +118,16 @@ mkdir -p libraries/core && curl -sSL https://github.com/ominusfgas7-bit/bot/arch
 ## Proxy
 Put `"proxy": true` on a line in `bots.json`, then type `.proxy socks5://user:password@host:port` in the console once (saved in `data/proxy.json`). Those bots never join directly. A line can also carry its own address: `"proxy": "socks5://..."`.
 
-## Bot control: the BOTS page
-Opens first. Start and stop bots ("Stop all" makes them leave one at a time, 10 seconds to 2 minutes apart, and becomes "Force stop all"), add new ones, and read each bot's join log (connecting, proxy, login, kick reason, retry countdown). Save SOCKS5 proxies under a name, then pick one per bot, or tick several and press "Use Proxy 1". Proxies are kept in `data/proxies.json`. `GAME` goes to the play view.
+## Bot control
+Opens first, password locked. Tabs:
+- **Bots**: filters and search, start/stop, restart, play, per bot proxy, auto-join. Tap a face to tick several and act on them together. "Stop all" makes them leave one at a time and becomes "Force stop all".
+- **Log**: joining, login, kick reasons and retries, for all bots or one. Chat or send commands as a bot.
+- **Add**: new bot, with a random name button.
+- **Proxy**: saved SOCKS5 proxies (`data/proxies.json`), with a test button.
+- **Settings**: bot 1's mode and all the timings (`data/settings.json`).
+
+## Stopping the server
+Pterodactyl's Stop button (or `stop` in the console) makes the bots leave one at a time, using the "Stop all gap" timing, and then the process exits. Press it again to force it. Kill cannot be delayed.
 
 ## Off by default
 Add these under `features` in `config.json` to turn them back on: `"ai": true` (job picker, self training, Drive backup), `"explore": true` (wandering). `"sprint": false` stops the bot running.

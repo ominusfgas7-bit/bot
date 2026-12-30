@@ -32,6 +32,7 @@ body.touch .t{display:block}
 <div id="info">connecting...</div><div id="log"></div>
 <input id="chat" placeholder="chat or /command, Enter to send" autocomplete="off">
 <div id="panel"></div>
+<form id="lock"><div class="cube"></div><h1>Soldan Control</h1><input id="lockPw" type="password" placeholder="password" autocomplete="current-password"><button>Unlock</button><p id="lockWhy"></p></form>
 <div id="top"><button id="manage" style="width:58px">BOTS</button><button id="bag">E</button><button id="talk">💬</button><button id="f3">F3</button><button id="full">⛶</button><button id="auto">BOT</button></div>
 <div id="stick" class="t"><div id="knob"></div></div>
 <button data-k="jump" class="t round" style="right:22px;bottom:128px">⤒</button>
@@ -44,9 +45,9 @@ body.touch .t{display:block}
 <script>
 const $ = id => document.getElementById(id)
 const RAW = 'https://raw.githubusercontent.com/PrismarineJS/minecraft-assets/master/data/1.21.11/'
-let pw = sessionStorage.getItem('pw') || prompt('Password') || '', state = null, world = null, models = {}
-sessionStorage.setItem('pw', pw)
-const api = (path, body) => fetch(path, { method: body ? 'POST' : 'GET', headers: { 'x-password': pw }, body: body && JSON.stringify(body) })
+let pw = sessionStorage.getItem('pw') || '', state = null, world = null, models = {}
+// locked until a password is typed, so the page does not hammer the server with wrong ones
+const api = (path, body) => pw ? fetch(path, { method: body ? 'POST' : 'GET', headers: { 'x-password': pw }, body: body && JSON.stringify(body) }) : Promise.resolve(new Response('locked', { status: 423 }))
 const act = body => api('/act', body).catch(() => {})
 
 // ---------- textures: one atlas of 32x32 tiles, filled as blocks are first seen
@@ -355,10 +356,16 @@ function frame (now) {
   }
   drawHud()
 }
+function lock (why) {
+  if (why) pw = ''
+  document.body.classList.add('locked')
+  if (why) $('lockWhy').textContent = why
+}
 async function loop (path, delay, use) {
   try {
     const res = await api(path)
-    if (res.status === 401) { pw = prompt('Wrong password, try again') || ''; sessionStorage.setItem('pw', pw) }
+    if (res.status === 401) lock('wrong password')
+    else if (res.status === 423) lock()
     else if (res.ok) use(await res.text())
     else $('info').textContent = await res.text()
   } catch { $('info').textContent = 'cannot reach the bot' }
