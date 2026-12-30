@@ -16,12 +16,14 @@ module.exports = bot => {
     const wantsRegister = /\/reg(ister)?\b/i.test(message)
     const wantsLogin = /\/l(ogin)?\b/i.test(message)
     if (/wrong password|incorrect password/i.test(message)) {
+      bot.emit('authnote', 'WRONG PASSWORD: unregister this bot on the server')
       return log('auth', 'wrong password: set MC_PASSWORD, or unregister the bot on the server')
     }
     if ((!wantsRegister && !wantsLogin) || Date.now() - last < 5000) return
     last = Date.now()
     const pw = password()
     bot.chat(wantsRegister ? `/register ${pw} ${pw}` : `/login ${pw}`)
+    bot.emit('authnote', wantsRegister ? 'sent /register' : 'sent /login')
     log('auth', wantsRegister ? 'sent /register (password kept in data/state.json)' : 'sent /login')
   })
 }

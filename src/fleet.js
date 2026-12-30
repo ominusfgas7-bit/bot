@@ -1,4 +1,4 @@
-// runs up to 250 bots. Bot 1 is the full bot (modes), the others only stand there (AFK).
+// runs many bots. Bot 1 is the full bot (modes), the others only stand there (AFK).
 // Joins are one at a time, in random order, with a random gap (.startall uses a short one).
 const fs = require('fs')
 const path = require('path')
@@ -8,27 +8,46 @@ const { log, rand } = require('./util')
 const ROOT = path.join(__dirname, '..')
 const LIST = path.join(ROOT, 'bots.json') // yours to edit, updates never overwrite it
 const MEMORY = path.join(ROOT, 'data/fleet.json') // stops and 24h waits survive restarts
-const PROXY = path.join(ROOT, 'data/proxy.json') // saved with .proxy, never in git
-const MAX = 250
-const T = { gapMin: 10000, gapMax: 120000, fastMin: 1000, fastMax: 10000, retry: 30000, stable: 60000, rest: 24 * 3600000, tries: 3, tick: 5000 }
+const PROXIES = path.join(ROOT, 'data/proxies.json') // added from bot control or .proxy, never in git
+const PAD = 250 // a new bots.json has this many lines
+const MAX = 500
+const T = { gapMin: 10000, gapMax: 120000, fastMin: 1000, fastMax: 10000, retry: 30000, stable: 60000, rest: 24 * 3600000, tries: 3, tick: 5000, timeout: 60000 }
 
 const read = (file, fallback) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) } catch { return fallback } }
 let slots = [], server = null, makeMain = null, chosen = 1, nextJoin = 0, timer = null, fastTimer = null
 
+// ---------- what happened, for bot control
+const activity = []
+function note (s, text) {
+  const event = { time: Date.now(), id: s.id, name: s.name, text: String(text).slice(0, 250) }
+  for (const [list, max] of [[s.events, 60], [activity, 300]]) { list.push(event); if (list.length > max) list.shift() }
+  log.file('join', `${s.name}: ${event.text}`)
+}
+// kick reasons arrive as nested chat objects: keep only the words
+function words (reason) {
+  if (typeof reason === 'string') { try { return words(JSON.parse(reason)) } catch { return reason } }
+  if (Array.isArray(reason)) return reason.map(words).join('')
+  if (!reason || typeof reason !== 'object') return String(reason ?? '')
+  if ('value' in reason && 'type' in reason) return words(reason.value)
+  const own = [reason.text, reason.translate, reason['']].map(v => v === undefined ? '' : words(v)).join('')
+  return own + ['with', 'extra'].map(k => reason[k] === undefined ? '' : ' ' + words(reason[k])).join('')
+}
+
+// ---------- bots.json
+const line = (i, mainName) => ({ name: i ? `SoldanBot${i + 1}` : mainName, enabled: i === 0 })
+const writeList = list => fs.writeFileSync(LIST, '[\n' + list.map(b => '  ' + JSON.stringify(b)).join(',\n') + '\n]\n')
 function loadList (mainName) {
-  const line = i => ({ name: i ? `SoldanBot${i + 1}` : mainName, enabled: i === 0 })
-  const write = list => fs.writeFileSync(LIST, '[\n' + list.map(b => '  ' + JSON.stringify(b)).join(',\n') + '\n]\n')
-  if (!fs.existsSync(LIST)) write(Array.from({ length: MAX }, (_, i) => line(i)))
+  if (!fs.existsSync(LIST)) writeList(Array.from({ length: PAD }, (_, i) => line(i, mainName)))
   try {
     const list = JSON.parse(fs.readFileSync(LIST, 'utf8')).slice(0, MAX)
     // older files: drop empty password and proxy fields, and add missing lines switched off.
     // A password that was filled in is kept: the bot is registered with it on the server
     const old = list.some(b => b.proxy === '' || b.password === '')
     for (const b of list) { if (!b.proxy) delete b.proxy; if (!b.password) delete b.password }
-    if (old || list.length < MAX) {
+    if (old || list.length < PAD) {
       const taken = new Set(list.map(b => String(b.name).toLowerCase()))
-      for (let i = 1; list.length < MAX; i++) if (!taken.has(line(i).name.toLowerCase())) list.push(line(i))
-      write(list)
+      for (let i = 1; list.length < PAD; i++) if (!taken.has(line(i).name.toLowerCase())) list.push(line(i))
+      writeList(list)
     }
     return list
   } catch (e) {
@@ -36,11 +55,69 @@ function loadList (mainName) {
     return [{ name: mainName, enabled: true }]
   }
 }
+// change one bot's line without touching the rest. A broken file is left alone
+function saveLine (s) {
+  const list = read(LIST, null)
+  if (!Array.isArray(list)) return
+  const entry = { ...list[s.id - 1], name: s.name, enabled: s.enabled }
+  if (s.proxy) entry.proxy = s.proxy; else delete entry.proxy
+  list[s.id - 1] = entry
+  writeList(list)
+}
 function remember () {
   fs.mkdirSync(path.dirname(MEMORY), { recursive: true })
   fs.writeFileSync(MEMORY, JSON.stringify(Object.fromEntries(slots.map(s => [s.name, { stopped: s.stopped, rested: s.rested, until: s.until }]))))
 }
 
+// ---------- proxies: a named list. "proxy": true means the first one
+function proxies () {
+  const list = read(PROXIES, null)
+  if (list) return list
+  const old = read(path.join(ROOT, 'data/proxy.json'), null) // saved by the earlier .proxy
+  return old?.url ? [{ name: 'Proxy 1', url: old.url }] : []
+}
+function saveProxies (list) {
+  fs.mkdirSync(path.dirname(PROXIES), { recursive: true })
+  fs.writeFileSync(PROXIES, JSON.stringify(list))
+  for (const s of slots) if (s.status === 'needs proxy' && addressOf(s)) Object.assign(s, { status: 'waiting', readyAt: 0 })
+}
+function addressOf (s) {
+  if (s.proxy === true) return proxies()[0]?.url
+  if (/^socks5:/.test(s.proxy)) return s.proxy
+  return proxies().find(p => p.name === s.proxy)?.url
+}
+const proxyName = s => !s.proxy ? '' : s.proxy === true ? proxies()[0]?.name || 'proxy' : /^socks5:/.test(s.proxy) ? 'own address' : s.proxy
+function addProxy (url, name) {
+  require('./proxy')(url, server) // throws on a typo
+  const list = proxies()
+  let n = list.length + 1
+  while (list.some(p => p.name === `Proxy ${n}`)) n++
+  name = String(name || '').trim().slice(0, 20) || `Proxy ${n}`
+  if (/^socks5:/.test(name)) throw new Error('give it a short name')
+  saveProxies([...list.filter(p => p.name !== name), { name, url }])
+  return name
+}
+function removeProxy (name) { saveProxies(proxies().filter(p => p.name !== name)) }
+// .proxy <url> in the console: becomes the first proxy
+function setProxy (url) {
+  require('./proxy')(url, server)
+  const [first, ...rest] = proxies()
+  saveProxies([{ name: first?.name || 'Proxy 1', url }, ...rest])
+  return slots.filter(s => s.proxy === true && s.enabled).length
+}
+// one click in bot control: '' is a direct join
+function assignProxy (id, name) {
+  const s = slots.find(s => s.id === Number(id))
+  if (!s || (name && !proxies().some(p => p.name === name))) return false
+  s.proxy = name || ''
+  saveLine(s)
+  note(s, name ? `will join through ${name}` : 'will join directly')
+  if (s.status === 'needs proxy') Object.assign(s, { status: 'waiting', readyAt: 0 })
+  if (s.bot) { note(s, 'reconnecting to use it'); s.again = true; drop(s) }
+  return true
+}
+
+// ---------- joining
 // a bot that only stands there
 function idle (options) {
   const bot = mineflayer.createBot({ ...options, viewDistance: 'tiny' }) // tiny = much less memory
@@ -52,49 +129,84 @@ function idle (options) {
 }
 
 function join (s) {
+  const address = s.proxy ? addressOf(s) : null
+  if (s.proxy && !address) { // never join directly instead
+    s.status = 'needs proxy'
+    return note(s, 'not joining: its proxy is not saved. Add it under Proxies')
+  }
   s.status = 'joining'
   let spawned = 0
   const options = { ...server, username: s.name }
-  // "proxy": true uses the one saved with .proxy, or a line can have its own socks5:// address
-  const address = s.proxy === true ? read(PROXY, {}).url : s.proxy
-  if (s.proxy && !address) { s.status = 'needs .proxy'; return } // never join directly instead
   if (address) options.connect = require('./proxy')(address, server)
+  note(s, `connecting to ${server.host}:${server.port} ${address ? 'through ' + proxyName(s) : 'directly'}`)
   const made = s.id === 1 ? makeMain(options) : idle(options)
   s.bot = made.bot; s.ctx = made.ctx
   s.bot.loginPassword = s.password
   const bot = s.bot
-  bot.once('spawn', () => { spawned = s.since = Date.now(); s.status = 'online'; log('fleet', `${s.name} is in`) })
+  const current = () => s.bot === bot
+  bot._client?.once('connect', () => note(s, 'connected, logging in'))
+  bot.once('login', () => note(s, 'server accepted the name, loading the world'))
+  bot.on('authnote', text => note(s, text))
+  bot.once('spawn', () => { if (!current()) return; spawned = s.since = Date.now(); s.status = 'online'; clearTimeout(s.watch); note(s, 'IN THE SERVER'); log('fleet', `${s.name} is in`) })
+  bot.on('death', () => note(s, 'died'))
   bot.on('messagestr', (text, position) => {
     if (position === 'game_info' || !text.trim()) return
     s.chat.push(text.slice(0, 200))
     if (s.chat.length > 8) s.chat.shift()
+    // what the server says around joining: login plugins, anti-bot checks
+    if (position !== 'chat' && (!spawned || Date.now() - spawned < 20000)) note(s, 'server: ' + text.trim())
     if (s.id === chosen) log('chat', text)
   })
-  if (s.id !== 1) { // bot 1 logs these itself
-    bot.on('kicked', reason => log('fleet', `${s.name} kicked: ${JSON.stringify(reason)}`))
-    bot.on('error', e => log('fleet', `${s.name} error: ${e.message}`))
-  }
-  bot.once('end', () => {
+  bot.on('kicked', reason => { note(s, 'KICKED: ' + words(reason)); if (s.id !== 1) log('fleet', `${s.name} kicked: ${words(reason)}`) })
+  bot.on('error', e => { note(s, 'error: ' + e.message); if (s.id !== 1) log('fleet', `${s.name} error: ${e.message}`) })
+  bot.once('end', reason => ended(s, bot, spawned, reason))
+  // a join that never finishes would hold up every bot behind it
+  clearTimeout(s.watch)
+  s.watch = setTimeout(() => {
+    if (!current() || spawned) return
+    note(s, `no answer after ${T.timeout / 1000}s, giving up this try`)
+    drop(s)
+  }, T.timeout)
+  s.spawnedAt = () => spawned
+}
+function drop (s) {
+  const bot = s.bot
+  if (!bot) return
+  try { bot.quit() } catch {}
+  setTimeout(() => { // a half open connection may never say it ended
     if (s.bot !== bot) return
-    s.bot = s.ctx = null
-    s.since = 0
-    if (s.stopped) { s.status = 'stopped'; return }
-    if (spawned && Date.now() - spawned >= T.stable) { s.fails = 0; s.rested = false } else s.fails++
-    s.status = 'waiting'
-    s.readyAt = Date.now() + T.retry
-    if (s.fails >= T.tries) {
-      s.fails = 0
-      if (!s.rested) { // first time: rest a day and try again
-        s.rested = true
-        s.until = s.readyAt = Date.now() + T.rest
-        log('fleet', `${s.name} failed ${T.tries} times, waiting 24 hours`)
-      } else { // failed again after the rest: give up until told
-        s.stopped = true; s.status = 'stopped'
-        log('fleet', `${s.name} failed again, stopped. Use .bot start ${s.id}`)
-      }
-      remember()
-    } else log('fleet', `${s.name} left (try ${s.fails} of ${T.tries})`)
-  })
+    try { bot._client.socket?.destroy() } catch {}
+    ended(s, bot, s.spawnedAt?.() || 0, 'no connection')
+  }, 3000)
+}
+function ended (s, bot, spawned, reason) {
+  if (s.bot !== bot) return
+  clearTimeout(s.watch)
+  s.bot = s.ctx = null
+  s.since = 0
+  note(s, 'disconnected' + (reason ? `: ${reason}` : ''))
+  if (s.stopped) { s.status = 'stopped'; return }
+  if (s.again) { s.again = false; s.status = 'waiting'; s.readyAt = Date.now() + 5000; return }
+  if (spawned && Date.now() - spawned >= T.stable) { s.fails = 0; s.rested = false } else s.fails++
+  s.status = 'waiting'
+  s.readyAt = Date.now() + T.retry
+  if (s.fails >= T.tries) {
+    s.fails = 0
+    if (!s.rested) { // first time: rest a day and try again
+      s.rested = true
+      s.until = s.readyAt = Date.now() + T.rest
+      note(s, `failed ${T.tries} times, waiting 24 hours. Press Start to try now`)
+      log('fleet', `${s.name} failed ${T.tries} times, waiting 24 hours`)
+    } else { // failed again after the rest: give up until told
+      s.stopped = true; s.status = 'stopped'
+      note(s, 'failed again, stopped. Press Start to try')
+      log('fleet', `${s.name} failed again, stopped. Use .bot start ${s.id}`)
+    }
+    remember()
+  } else {
+    note(s, `trying again in ${T.retry / 1000}s (try ${s.fails} of ${T.tries})`)
+    log('fleet', `${s.name} left (try ${s.fails} of ${T.tries})`)
+  }
 }
 
 function tick () {
@@ -107,7 +219,11 @@ function tick () {
   tryJoin(s)
 }
 function tryJoin (s) {
-  try { join(s) } catch (e) { s.status = 'waiting'; s.readyAt = Date.now() + T.retry; log('console', `${s.name}: ${e.message}`) }
+  try { join(s) } catch (e) {
+    s.status = 'waiting'; s.readyAt = Date.now() + T.retry
+    note(s, 'could not start: ' + e.message)
+    log('console', `${s.name}: ${e.message}`)
+  }
 }
 // .startall: every enabled bot, a few seconds apart, in random order
 function fastStep () {
@@ -121,24 +237,43 @@ function fastStep () {
 }
 function startAll () {
   const list = slots.filter(s => s.enabled && !s.bot)
-  for (const s of list) { Object.assign(s, { stopped: false, rested: false, fails: 0, until: 0, readyAt: 0, status: 'waiting', fast: true }) }
+  for (const s of list) {
+    Object.assign(s, { stopped: false, rested: false, fails: 0, until: 0, readyAt: 0, status: 'waiting', fast: true })
+    note(s, 'queued to join')
+  }
   if (list.length) remember()
   if (!fastTimer) fastStep()
   return list
 }
 
+function makeSlot (b, i, old = {}) {
+  const s = { id: i + 1, name: String(b.name).slice(0, 16), enabled: !!b.enabled, password: b.password || '', proxy: b.proxy || '', stopped: !!old.stopped, rested: !!old.rested, until: old.until || 0, fails: 0, chat: [], events: [], bot: null, ctx: null }
+  s.readyAt = s.until
+  s.status = s.stopped ? 'stopped' : s.enabled ? 'waiting' : 'off'
+  return s
+}
 function start (serverOptions, main) {
   server = { ...serverOptions, logErrors: false }; makeMain = main
   const memory = read(MEMORY, {})
-  slots = loadList(server.username).map((b, i) => {
-    const old = memory[b.name] || {}
-    const s = { id: i + 1, name: String(b.name).slice(0, 16), enabled: !!b.enabled, password: b.password || '', proxy: b.proxy || '', stopped: !!old.stopped, rested: !!old.rested, until: old.until || 0, fails: 0, chat: [], bot: null, ctx: null }
-    s.readyAt = s.until
-    s.status = s.stopped ? 'stopped' : s.enabled ? 'waiting' : 'off'
-    return s
-  })
+  slots = loadList(server.username).map((b, i) => makeSlot(b, i, memory[b.name]))
   timer = setInterval(tick, T.tick)
   tick()
+}
+// a new bot from bot control. Returns a reason when it can't
+function addBot (name, proxy) {
+  name = String(name || '').trim()
+  if (!/^\w{3,16}$/.test(name)) return { error: 'name must be 3-16 letters, numbers or _' }
+  if (slots.some(s => s.name.toLowerCase() === name.toLowerCase())) return { error: 'there is already a bot with that name' }
+  if (slots.length >= MAX) return { error: `${MAX} bots is the limit` }
+  if (proxy && !proxies().some(p => p.name === proxy)) return { error: 'no such proxy' }
+  if (!Array.isArray(read(LIST, null))) return { error: 'bots.json has a mistake, fix it first' }
+  const s = makeSlot({ name, enabled: true, proxy }, slots.length)
+  s.status = 'stopped'; s.stopped = true // joins when Start is pressed
+  slots.push(s)
+  saveLine(s)
+  remember()
+  note(s, 'added' + (proxy ? `, using ${proxy}` : ''))
+  return { id: s.id }
 }
 
 // .bot start/stop <number or all>
@@ -150,10 +285,11 @@ function startBot (which) {
   const list = pick(which)
   for (const s of list) {
     s.stopped = false; s.rested = false; s.fails = 0; s.until = 0; s.readyAt = 0; s.fast = false
-    if (!s.bot) s.status = 'waiting'
-    if (!s.bot && which !== 'all') { // asked for by number: no queue, join now
-      tryJoin(s)
-    }
+    if (!s.enabled) { s.enabled = true; saveLine(s) } // so it comes back after a restart
+    if (s.bot) continue
+    s.status = 'waiting'
+    if (which !== 'all') tryJoin(s) // asked for by number: no queue, join now
+    else note(s, 'queued to join')
   }
   if (list.length) remember()
   return list
@@ -161,35 +297,52 @@ function startBot (which) {
 function stopBot (which) {
   const list = pick(which)
   for (const s of list) {
-    s.stopped = true; s.status = 'stopped'; s.fast = false
-    s.bot?.quit()
+    const was = s.status
+    s.stopped = true; s.status = 'stopped'; s.fast = false; s.again = false
+    if (was !== 'stopped') note(s, 'stopped by you')
+    drop(s)
   }
   if (list.length) remember()
   return list
-}
-// .proxy socks5://user:password@host:port
-function setProxy (url) {
-  require('./proxy')(url, server) // throws on a typo
-  fs.mkdirSync(path.dirname(PROXY), { recursive: true })
-  fs.writeFileSync(PROXY, JSON.stringify({ url }))
-  const waiting = slots.filter(s => s.proxy === true && !s.bot && !s.stopped && s.enabled)
-  for (const s of waiting) Object.assign(s, { status: 'waiting', readyAt: s.until, fails: 0 })
-  return slots.filter(s => s.proxy === true && s.enabled).length
 }
 function use (id) {
   if (!slots.some(s => s.id === Number(id))) return false
   chosen = Number(id)
   return true
 }
+function uptimeText (s) {
+  if (!s.since) return ''
+  const up = Math.floor((Date.now() - s.since) / 60000)
+  return `${Math.floor(up / 1440)}d ${Math.floor(up / 60) % 24}h ${up % 60}m`
+}
+// why a bot is not in yet
+function waitText (s) {
+  if (s.status !== 'waiting') return ''
+  const left = Math.ceil((s.readyAt - Date.now()) / 1000)
+  if (left > 3600) return `again in ${Math.ceil(left / 3600)}h`
+  if (left > 0) return `again in ${left}s`
+  const busy = slots.find(o => o.status === 'joining')
+  if (busy) return `in line, ${busy.name} is joining`
+  const gap = Math.ceil((nextJoin - Date.now()) / 1000)
+  return !s.fast && gap > 0 ? `in line, next join in ${gap}s` : 'in line'
+}
 function describe (s) {
-  const wait = s.status === 'waiting' && s.readyAt - Date.now() > 60000 ? ` (again in ${Math.ceil((s.readyAt - Date.now()) / 3600000)}h)` : ''
-  const up = s.since ? Math.floor((Date.now() - s.since) / 60000) : null
-  const uptime = up === null ? '' : ` up ${Math.floor(up / 1440)}d ${Math.floor(up / 60) % 24}h ${up % 60}m`
+  const wait = s.status === 'waiting' ? ` (${waitText(s)})` : ''
+  const uptime = s.since ? ` up ${uptimeText(s)}` : ''
   const at = s.bot?.entity ? ` hp ${Math.round(s.bot.health)} at ${s.bot.entity.position.floored()}` : ''
   return `${s.id === chosen ? '>' : ' '} ${s.id}. ${s.name}: ${s.status}${s.proxy ? ' (proxy)' : ''}${wait}${uptime}${at}`
 }
+// everything bot control shows. Proxy passwords never leave the server
+function panel () {
+  return {
+    bots: slots.map(s => ({ id: s.id, name: s.name, status: s.status, proxy: proxyName(s), wait: waitText(s), up: uptimeText(s), last: s.events[s.events.length - 1]?.text || '' })),
+    proxies: proxies().map(p => ({ name: p.name, address: p.url.replace(/\/\/.*@/, '//***@') }))
+  }
+}
+const events = id => id ? slots.find(s => s.id === Number(id))?.events || [] : activity
+
 module.exports = {
-  start, startBot, startAll, stopBot, setProxy, use, describe, T,
+  start, startBot, startAll, stopBot, addBot, setProxy, addProxy, removeProxy, assignProxy, panel, events, use, describe, T,
   list: () => slots,
   selected: () => slots.find(s => s.id === chosen),
   main: () => slots[0],

@@ -31,7 +31,8 @@ body.touch .t{display:block}
 <canvas id="gl"></canvas><canvas id="hud"></canvas>
 <div id="info">connecting...</div><div id="log"></div>
 <input id="chat" placeholder="chat or /command, Enter to send" autocomplete="off">
-<div id="top"><button id="bag">E</button><button id="talk">💬</button><button id="f3">F3</button><button id="full">⛶</button><button id="auto">BOT</button></div>
+<div id="panel"></div>
+<div id="top"><button id="manage" style="width:58px">BOTS</button><button id="bag">E</button><button id="talk">💬</button><button id="f3">F3</button><button id="full">⛶</button><button id="auto">BOT</button></div>
 <div id="stick" class="t"><div id="knob"></div></div>
 <button data-k="jump" class="t round" style="right:22px;bottom:128px">⤒</button>
 <button id="sneak" class="t round" style="right:100px;bottom:92px">⇓</button>
@@ -383,7 +384,7 @@ $('bots').onchange = async () => {
 loop('/state', 60, text => {
   const s = JSON.parse(text)
   showBots(s.bots)
-  if (s.offline) { clearView(); $('info').textContent = 'this bot is not in the server'; return }
+  if (s.offline) { clearView(); $('info').textContent = 'this bot is not in the server, open BOTS'; return }
   state = s
   drawWindow()
   $('log').textContent = s.chat.slice(innerHeight < 500 ? -4 : -8).join('\n')
@@ -521,14 +522,14 @@ cv.onpointermove = e => {
   rotate((e.clientX - drag.x) * 0.006, (e.clientY - drag.y) * 0.006)
   drag.x = e.clientX; drag.y = e.clientY
 }
-onwheel = e => state && act({ type: 'slot', slot: (state.slot + Math.sign(e.deltaY) + 9) % 9 })
+onwheel = e => state && !document.body.classList.contains('managing') && act({ type: 'slot', slot: (state.slot + Math.sign(e.deltaY) + 9) % 9 })
 // by physical key, so it works on any keyboard language. WASD or the arrows
 const MAP = { KeyW: 'forward', ArrowUp: 'forward', KeyS: 'back', ArrowDown: 'back', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', Space: 'jump', ShiftLeft: 'sneak', ShiftRight: 'sneak', ControlLeft: 'sprint', ControlRight: 'sprint', KeyR: 'sprint' }
 // phone keyboards often send no physical key, only the letter
 const code = e => e.code || ({ w: 'KeyW', a: 'KeyA', s: 'KeyS', d: 'KeyD', ' ': 'Space' })[e.key.toLowerCase()] || e.key
 let tapped = 0
 onkeydown = e => {
-  if (e.target.id === 'chat') return
+  if (/INPUT|SELECT/.test(e.target.tagName) || document.body.classList.contains('managing')) return
   const k = code(e), key = e.key.toLowerCase()
   if (k === 'F3') { e.preventDefault(); debug = !debug; return }
   if (key === 'e') return $('bag').onclick()
@@ -550,3 +551,4 @@ onkeyup = e => {
 }
 onblur = () => { for (const k of Object.keys(keys)) press(k, false); attack(false) }
 </script>
+<script src="/panel.js"></script>

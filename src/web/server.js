@@ -136,15 +136,45 @@ async function action (a) {
     if (text) bot.chat(text)
   }
 }
+// a few KB instead of a few hundred on the wire
+function zipped (req, res, json) {
+  const gzip = /gzip/.test(req.headers['accept-encoding'])
+  res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store', ...(gzip && { 'content-encoding': 'gzip' }) })
+  res.end(gzip ? zlib.gzipSync(json, { level: 1 }) : json)
+}
+function receive (req, res, use) {
+  let body = ''
+  req.on('data', c => { body += c; if (body.length > 4000) req.destroy() })
+  req.on('end', () => {
+    let out
+    try { out = use(JSON.parse(body)) } catch (e) { out = { error: e.message === 'Invalid URL' ? 'proxy must look like socks5://user:password@host:port' : e.message } }
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify(out || {}))
+  })
+}
+// start, stop and add bots, and the proxy list
+function manage (a) {
+  if (a.do === 'start') fleet.startBot(a.id)
+  else if (a.do === 'stop') fleet.stopBot(a.id)
+  else if (a.do === 'startall') fleet.startAll()
+  else if (a.do === 'add') return fleet.addBot(a.name, a.proxy)
+  else if (a.do === 'proxy') { for (const id of [].concat(a.id)) fleet.assignProxy(id, a.proxy) } else if (a.do === 'addproxy') return { name: fleet.addProxy(String(a.url || '').trim(), a.name) }
+  else if (a.do === 'removeproxy') fleet.removeProxy(a.name)
+}
 function handler (req, res) {
   const url = new URL(req.url, 'http://x')
   const send = (code, type, body) => { res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store' }); res.end(body) }
+  if (url.pathname === '/panel.js') return send(200, 'text/javascript', fs.readFileSync(path.join(__dirname, 'panel.js')))
   if (url.pathname === '/') return send(200, 'text/html', fs.readFileSync(path.join(__dirname, 'page.html')))
   fails = fails.filter(t => Date.now() - t < 60000)
   if (fails.length >= 10) return send(429, 'text/plain', 'too many wrong passwords, wait a minute')
   if (!password() || req.headers['x-password'] !== password()) { fails.push(Date.now()); return send(401, 'text/plain', 'wrong password') }
   follow()
   lastSeen = Date.now()
+  // the bots page works even when nothing is in the server
+  if (url.pathname === '/panel') return zipped(req, res, JSON.stringify(fleet.panel()))
+  if (url.pathname === '/log') return zipped(req, res, JSON.stringify(fleet.events(url.searchParams.get('id')).slice(-100)))
+  if (url.pathname === '/manage' && req.method === 'POST') return receive(req, res, manage)
   // choosing a bot works even while the current one is offline
   if (url.pathname === '/select' && req.method === 'POST') {
     release()
@@ -156,22 +186,9 @@ function handler (req, res) {
     if (url.pathname === '/state') return send(200, 'application/json', JSON.stringify({ offline: true, bots: botList() }))
     return send(503, 'text/plain', 'this bot is not in the server')
   }
-  if (url.pathname === '/world') {
-    // a few KB instead of a few hundred on the wire
-    if (!/gzip/.test(req.headers['accept-encoding'])) return send(200, 'application/json', world())
-    res.writeHead(200, { 'content-type': 'application/json', 'content-encoding': 'gzip', 'cache-control': 'no-store' })
-    return res.end(zlib.gzipSync(world(), { level: 1 }))
-  }
+  if (url.pathname === '/world') return zipped(req, res, world())
   if (url.pathname === '/state') return send(200, 'application/json', JSON.stringify(snapshot()))
-  if (url.pathname === '/act' && req.method === 'POST') {
-    let body = ''
-    req.on('data', c => { body += c; if (body.length > 2000) req.destroy() })
-    req.on('end', () => {
-      try { action(JSON.parse(body)).catch(e => log('web', e.message)) } catch {}
-      send(200, 'text/plain', 'ok')
-    })
-    return
-  }
+  if (url.pathname === '/act' && req.method === 'POST') return receive(req, res, a => { action(a).catch(e => log('web', e.message)) })
   send(404, 'text/plain', 'not found')
 }
 function start () {
