@@ -117,5 +117,3 @@ mkdir -p libraries/core && curl -sSL https://github.com/ominusfgas7-bit/bot/arch
 
 ## Off by default
 Add these under `features` in `config.json` to turn them back on: `"ai": true` (job picker, self training, Drive backup), `"explore": true` (wandering). `"sprint": false` stops the bot running.
-
-Each line in `bots.json` can also set the bot's in-game login password: `"password": "..."`. Leave it empty to use the random one in `data/state.json`.

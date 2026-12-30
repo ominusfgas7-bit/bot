@@ -15,14 +15,15 @@ const read = (file, fallback) => { try { return JSON.parse(fs.readFileSync(file,
 let slots = [], server = null, makeMain = null, chosen = 1, nextJoin = 0, timer = null, fastTimer = null
 
 function loadList (mainName) {
-  const line = i => ({ name: i ? `SoldanBot${i + 1}` : mainName, enabled: i === 0, password: '' })
+  const line = i => ({ name: i ? `SoldanBot${i + 1}` : mainName, enabled: i === 0 })
   const write = list => fs.writeFileSync(LIST, '[\n' + list.map(b => '  ' + JSON.stringify(b)).join(',\n') + '\n]\n')
   if (!fs.existsSync(LIST)) write(Array.from({ length: MAX }, (_, i) => line(i)))
   try {
     const list = JSON.parse(fs.readFileSync(LIST, 'utf8')).slice(0, MAX)
-    // older files: drop the proxy field, and add missing lines switched off
-    const old = list.some(b => 'proxy' in b)
-    for (const b of list) delete b.proxy
+    // older files: drop the proxy and empty password fields, and add missing lines switched off.
+    // A password that was filled in is kept: the bot is registered with it on the server
+    const old = list.some(b => 'proxy' in b || b.password === '')
+    for (const b of list) { delete b.proxy; if (!b.password) delete b.password }
     if (old || list.length < MAX) {
       const taken = new Set(list.map(b => String(b.name).toLowerCase()))
       for (let i = 1; list.length < MAX; i++) if (!taken.has(line(i).name.toLowerCase())) list.push(line(i))
