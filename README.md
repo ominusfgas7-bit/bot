@@ -125,6 +125,7 @@ Opens first, password locked. Tabs:
 - **Add**: new bot, with a random name button, or up to 50 at once with Sri Lankan names. Rename is on each bot.
 - **Proxy**: saved SOCKS5 proxies (`data/proxies.json`), with a test button.
 - **Natural mode** (Settings): a changing number of bots stay in for a while, leave and come back, like real players. Bot 1 stays.
+- **Play view**: Java-style inventory, chest, furnace and other screens with item tooltips (renamed items, lore, enchantments, durability). Tap or click to move, hold or right-click for half/one, `Q` drops, `1`-`9` swap with the hotbar. Spawners show which mob they make.
 - **Train**: type your Minecraft name, start recording, then join the bot control address (`ip:port`) with Minecraft. Every packet you send is saved (chat and command text blanked) next to the bot's, with a report. Only that name gets through, and only while recording.
 - **Settings**: bot 1's mode and all the timings (`data/settings.json`).
 

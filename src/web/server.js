@@ -12,6 +12,7 @@ const CONFIG = path.join(__dirname, '../../data/web.json')
 const R = 24, DOWN = 10, UP = 14 // size of the world slice sent to the browser
 let bot = null, ctx = null, server = null, web = null, lastSeen = 0, lastInput = 0, fails = [], cache = null
 const fleet = require('../fleet')
+const items = require('./items')
 
 const password = () => { try { return JSON.parse(fs.readFileSync(CONFIG, 'utf8')).password } catch { return null } }
 
@@ -41,7 +42,7 @@ const botList = () => fleet.list().filter(s => s.status !== 'off' || s === fleet
 function world () {
   if (cache && Date.now() - cache.time < 800) return cache.data
   const o = bot.entity.position.floored().offset(-R, -DOWN, -R)
-  const palette = [{ n: 'air', b: [] }], ids = new Map([['air', 0]]), cells = []
+  const palette = [{ n: 'air', b: [] }], ids = new Map([['air', 0]]), cells = [], spawners = []
   const p = new Vec3(0, 0, 0)
   // look shapes up once per block state: building a Block for every cell would stall the bot
   const states = new Map()
@@ -63,20 +64,22 @@ function world () {
           states.set(state, id)
         }
         cells.push(id)
+        if (/spawner$/.test(palette[id].n)) spawners.push({ at: [p.x, p.y, p.z], mob: items.spawnerMob(bot.blockAt(p)) })
       }
     }
   }
-  const data = JSON.stringify({ origin: [o.x, o.y, o.z], size: [R * 2 + 1, DOWN + UP, R * 2 + 1], palette, cells })
+  const data = JSON.stringify({ origin: [o.x, o.y, o.z], size: [R * 2 + 1, DOWN + UP, R * 2 + 1], palette, cells, spawners })
   cache = { time: Date.now(), data }
   return data
 }
 // the open chest (or furnace, crafting table...), otherwise the bot's own inventory
-const item = i => i && { name: i.name, count: i.count }
+const item = i => items.item(bot, i)
 function windowView () {
   const w = bot.currentWindow || bot.inventory
+  const type = bot.currentWindow ? String(w.type).replace('minecraft:', '') : 'inventory'
   return {
-    open: !!bot.currentWindow, split: w.inventoryStart, cursor: item(w.selectedItem), slots: w.slots.map(item),
-    title: bot.currentWindow ? String(w.type).replace('minecraft:', '').replace(/^generic_.*/, 'chest').replace(/_/g, ' ') : 'inventory'
+    open: !!bot.currentWindow, type, split: w.inventoryStart, cursor: item(w.selectedItem), slots: w.slots.map(item),
+    title: bot.currentWindow ? items.text(bot, w.title) || type.replace(/^generic_.*/, 'Chest').replace(/_/g, ' ') : 'Inventory'
   }
 }
 let clicks = Promise.resolve() // one click at a time, in order
@@ -86,11 +89,11 @@ function snapshot () {
   const me = bot.entity.position
   return {
     pos: [me.x, me.y, me.z], yaw: bot.entity.yaw, pitch: bot.entity.pitch, health: bot.health, food: bot.food,
-    level: bot.experience?.level || 0, xp: bot.experience?.progress || 0, sneak: !!bot.getControlState('sneak'),
+    level: bot.experience?.level || 0, offhand: item(bot.inventory.slots[45]), xp: bot.experience?.progress || 0, sneak: !!bot.getControlState('sneak'),
     manual: !!ctx.manual, task: ctx.current || '', slot: bot.quickBarSlot, chat: fleet.selected().chat, window: windowView(), bots: botList(),
-    hotbar: bot.inventory.slots.slice(36, 45).map(i => i && { name: i.name, count: i.count }),
+    hotbar: bot.inventory.slots.slice(36, 45).map(item),
     entities: Object.values(bot.entities).filter(e => e !== bot.entity && e.position.distanceTo(me) < R)
-      .map(e => ({ id: e.id, pitch: e.pitch || 0, name: e.username || e.name, player: e.type === 'player', item: e.name === 'item', h: e.height || 1.8, w: e.width || 0.6, yaw: e.yaw, pos: [e.position.x, e.position.y, e.position.z] }))
+      .map(e => ({ id: e.id, pitch: e.pitch || 0, name: e.username || e.name, player: e.type === 'player', item: e.name === 'item', custom: items.text(bot, e.metadata?.[2]), drop: e.name === 'item' ? item(e.getDroppedItem?.()) : undefined, h: e.height || 1.8, w: e.width || 0.6, yaw: e.yaw, pos: [e.position.x, e.position.y, e.position.z] }))
   }
 }
 const looking = () => bot.entityAtCursor?.(3.5)
@@ -111,10 +114,12 @@ async function action (a) {
     const block = bot.blockAtCursor(4.5)
     if (block && !bot.targetDigBlock) await bot.dig(block, 'ignore').catch(() => {})
   } else if (a.type === 'click') {
-    const slot = a.slot | 0
+    // modes as in the protocol: 0 click, 1 shift-click, 2 number key, 4 drop key. Slot -999 is outside the window
+    const slot = a.slot | 0, mode = [0, 1, 2, 4].includes(a.mode) ? a.mode : 0
+    const button = mode === 2 ? Math.max(0, Math.min(8, a.button | 0)) : a.button ? 1 : 0
     clicks = clicks.then(() => {
       const w = bot.currentWindow || bot.inventory
-      if (slot >= 0 && slot < w.slots.length) return bot.clickWindow(slot, a.button ? 1 : 0, a.shift ? 1 : 0)
+      if ((slot === -999 && mode === 0) || (slot >= 0 && slot < w.slots.length)) return bot.clickWindow(slot, button, mode)
     }).catch(e => log('web', 'click failed: ' + e.message))
   } else if (a.type === 'close') {
     if (bot.currentWindow) bot.closeWindow(bot.currentWindow)
@@ -188,7 +193,7 @@ function manage (a) {
 function handler (req, res) {
   const url = new URL(req.url, 'http://x')
   const send = (code, type, body) => { res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store' }); res.end(body) }
-  if (url.pathname === '/panel.js') return send(200, 'text/javascript', fs.readFileSync(path.join(__dirname, 'panel.js')))
+  if (url.pathname === '/panel.js' || url.pathname === '/inventory.js') return send(200, 'text/javascript', fs.readFileSync(path.join(__dirname, url.pathname.slice(1))))
   if (url.pathname === '/') return send(200, 'text/html', fs.readFileSync(path.join(__dirname, 'page.html')))
   fails = fails.filter(t => Date.now() - t < 60000)
   if (fails.length >= 10) return send(429, 'text/plain', 'too many wrong passwords, wait a minute')

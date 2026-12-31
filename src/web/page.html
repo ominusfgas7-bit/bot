@@ -21,13 +21,21 @@ body.touch .t{display:block}
 #info{position:fixed;top:6px;left:8px;text-shadow:1px 1px #000;pointer-events:none;white-space:pre;font-size:12px}
 #log{position:fixed;left:8px;top:64px;max-width:55%;text-shadow:1px 1px #000;pointer-events:none;white-space:pre-wrap;font-size:12px}
 #chat{position:fixed;left:8px;right:8px;top:35%;background:#000c;color:#fff;border:1px solid #888;padding:10px;font:14px monospace;display:none;z-index:3}
-#win{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);background:#c6c6c6;color:#333;border:3px solid;border-color:#fff #555 #555 #fff;padding:8px;display:none;z-index:2;max-height:96%;overflow:auto}
-.grid{display:grid;grid-template-columns:repeat(9,var(--s));margin-top:4px;--s:min(36px,9.6vw)}
-.slot{width:var(--s);height:var(--s);box-sizing:border-box;background:#8b8b8b;border:2px solid;border-color:#373737 #fff #fff #373737;position:relative;touch-action:none}
-.slot img{position:absolute;inset:8%;width:84%;height:84%;image-rendering:pixelated;pointer-events:none}
-.slot b{position:absolute;right:1px;bottom:0;color:#fff;text-shadow:1px 1px #000;font-size:12px;pointer-events:none}
-.slot i{font-size:8px;font-style:normal;overflow:hidden;display:block;pointer-events:none}
-#win button{position:static;width:auto;height:34px;padding:0 10px;margin:6px 4px 0 0;background:#777;border-color:#fff #555 #555 #fff}
+#win{position:fixed;inset:0;display:none;z-index:2;background:#0009;touch-action:none;overflow:hidden}
+#gui{position:absolute;image-rendering:pixelated}
+#gui canvas{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated}
+.slot{position:absolute;box-sizing:border-box;touch-action:none}
+.slot:hover,.slot.sel{background:#fff7}
+.slot canvas{pointer-events:none}
+.slot b,#cursor b{position:absolute;right:0;bottom:-1px;color:#fff;text-shadow:calc(var(--u)) var(--u) #3f3f3f;font-size:calc(var(--u)*8);line-height:1;pointer-events:none}
+.slot u{position:absolute;left:12%;right:12%;bottom:8%;height:calc(var(--u)*2);background:#000;pointer-events:none;text-decoration:none}
+.slot u s{display:block;height:var(--u)}
+.glint{position:absolute;inset:0;pointer-events:none;mix-blend-mode:screen;-webkit-mask-size:100% 100%;mask-size:100% 100%;background:linear-gradient(115deg,#4b1d8f 20%,#c58bff 38%,#4b1d8f 55%,#4b1d8f 70%,#c58bff 88%,#4b1d8f);background-size:300% 100%;opacity:.55;animation:glint 3s linear infinite}
+@keyframes glint{to{background-position:-300% 0}}
+#cursor{position:absolute;pointer-events:none;z-index:4;transform:translate(-50%,-50%)}
+#tip{position:absolute;pointer-events:none;z-index:5;background:#100010f0;border:2px solid #2c0a63;outline:2px solid #100010;border-radius:2px;padding:6px 8px;font-size:13px;line-height:1.35;max-width:75vw;white-space:pre-wrap;display:none;text-shadow:1px 1px #000a}
+#winbar{position:absolute;left:0;right:0;bottom:8px;display:flex;gap:8px;justify-content:center}
+#win button{position:static;width:auto;height:34px;padding:0 12px;background:#777;border-color:#fff #555 #555 #fff}
 #win button.down{background:#494}
 </style>
 <canvas id="gl"></canvas><canvas id="hud"></canvas>
@@ -186,6 +194,12 @@ function skinUv (u, v, w, h, d) {
 }
 const UV = { head: skinUv(0, 0, 8, 8, 8), body: skinUv(16, 16, 8, 12, 4), rarm: skinUv(40, 16, 4, 12, 4), larm: skinUv(32, 48, 4, 12, 4), rleg: skinUv(0, 16, 4, 12, 4), lleg: skinUv(16, 48, 4, 12, 4) }
 const seen = new Map() // smooth positions between updates
+const mobColor = name => /zombie|husk|creeper|drowned/.test(name) ? [0.3, 0.55, 0.3] : /skeleton|stray/.test(name) ? [0.75, 0.75, 0.75] : /spider|enderman/.test(name) ? [0.2, 0.15, 0.2] : /blaze|magma/.test(name) ? [0.9, 0.55, 0.1] : [0.6, 0.45, 0.35]
+function dropLook (name) {
+  const flat = !models[name] || !models[name].textures || 'layer0' in models[name].textures || models[name].textures.cross
+  if (!flat) { const l = look(name); return { tile: l.side, tint: tint(name, 'top'), flat: false } }
+  return { tile: tile(models[name]?.textures?.cross ? 'blocks/' + name : 'items/' + name), tint: [1, 1, 1], flat: true }
+}
 function buildMobs (dt) {
   const out = [], [ox, oy, oz] = world.origin, alive = new Set()
   const ease = 1 - Math.exp(-dt / 70)
@@ -208,24 +222,26 @@ function buildMobs (dt) {
       box(out, x, y + 0.68, z, 0.235, 0.68, 0.24, yaw, -0.353, UV.larm, W, -a, 0.6)
       box(out, x, y, z, 0.235, 0.68, 0.24, yaw, 0.118, UV.rleg, W, -a)
       box(out, x, y, z, 0.235, 0.68, 0.24, yaw, -0.118, UV.lleg, W, a)
+    } else if (e.drop) {
+      const l = dropLook(e.drop.name), t = l.tile, u = (t % 32) * 16, v = (t >> 5) * 16
+      const lift = y + 0.1 + Math.sin(performance.now() / 300 + e.id) * 0.05
+      box(out, x, lift, z, 0.28, 0.28, l.flat ? 0.01 : 0.28, performance.now() / 900, 0, { other: [u, v, u + 16, v + 16] }, l.tint)
     } else {
-      const col = e.item ? [0.95, 0.85, 0.4] : /zombie|husk|creeper|drowned/.test(e.name) ? [0.3, 0.55, 0.3] : /skeleton|stray/.test(e.name) ? [0.75, 0.75, 0.75] : /spider|enderman/.test(e.name) ? [0.2, 0.15, 0.2] : [0.6, 0.45, 0.35]
+      const col = e.item ? [0.95, 0.85, 0.4] : mobColor(e.name)
       const h = e.item ? 0.25 : e.h, w = e.item ? 0.25 : e.w
       box(out, x, y + (e.item ? Math.sin(performance.now() / 300 + e.id) * 0.05 + 0.1 : 0), z, w, h, w, e.item ? performance.now() / 900 : m.yaw, 0, { other: white }, col)
     }
   }
   for (const id of seen.keys()) if (!alive.has(id)) seen.delete(id)
+  for (const s of world.spawners || []) {
+    if (!s.mob) continue
+    const x = s.at[0] - ox + 0.5, y = s.at[1] - oy + 0.25, z = s.at[2] - oz + 0.5
+    box(out, x, y, z, 0.3, 0.45, 0.3, performance.now() / 400, 0, { other: [4, 4, 12, 12] }, mobColor(s.mob.toLowerCase()))
+  }
   upload(mobs, out)
 }
 
 // ---------- HUD: the real hotbar, hearts, hunger and crosshair
-const icons = {}
-function icon (name) {
-  if (name in icons) return icons[name]
-  icons[name] = null
-  image('items/' + name, i => { icons[name] = i }, () => image('blocks/' + name, i => { icons[name] = i }, () => image('blocks/' + name + '_front', i => { icons[name] = i })))
-  return null
-}
 const ui = {}
 for (const n of ['hotbar', 'hotbar_selection', 'crosshair', 'heart/container', 'heart/full', 'heart/half', 'food_empty', 'food_full', 'food_half', 'experience_bar_background', 'experience_bar_progress']) image('gui/sprites/hud/' + n, i => { ui[n] = i })
 const hud = $('hud').getContext('2d')
@@ -242,11 +258,10 @@ function drawHud () {
   hud.font = `bold ${8 * K}px monospace`; hud.textAlign = 'right'
   state.hotbar.forEach((it, n) => {
     if (!it) return
-    const x = left + (3 + n * 20) * K, y = top + 3 * K, img = icon(it.name)
-    if (img) hud.drawImage(img, 0, 0, 16, 16, x, y, 16 * K, 16 * K)
-    else { hud.fillStyle = '#fff'; hud.fillText(it.name.slice(0, 4), x + 16 * K, y + 10 * K) }
-    if (it.count > 1) { hud.fillStyle = '#000'; hud.fillText(it.count, x + 18 * K, y + 18 * K); hud.fillStyle = '#fff'; hud.fillText(it.count, x + 17 * K, y + 17 * K) }
+    hudItem(it, left + (3 + n * 20) * K, top + 3 * K)
   })
+  if (state.offhand) { hud.fillStyle = '#0008'; hud.fillRect(left - 26 * K, top, 22 * K, 22 * K); hudItem(state.offhand, left - 23 * K, top + 3 * K) }
+  heldName(W, top)
   put(ui.experience_bar_background, left, top - 7 * K)
   if (ui.experience_bar_progress && state.xp > 0) { const w = Math.max(1, Math.round(182 * state.xp)); hud.drawImage(ui.experience_bar_progress, 0, 0, w, 5, left, top - 7 * K, w * K, 5 * K) }
   if (state.level) { hud.textAlign = 'center'; hud.fillStyle = '#80ff20'; hud.fillText(state.level, W / 2, top - 9 * K) }
@@ -258,24 +273,69 @@ function drawHud () {
   drawHand(W, H)
   if (!world || !cam.pos) return
   outline(W, H)
-  // name tags
-  hud.textAlign = 'center'; hud.fillStyle = '#fff'; hud.font = `${6 * K}px monospace`
+  // name tags: players, renamed mobs and what each spawner makes
+  hud.textAlign = 'center'; hud.font = `${6 * K}px monospace`
   for (const e of state.entities) {
-    if (!e.player) continue
+    const label = e.custom || (e.player && e.name)
+    if (!label) continue
     const pos = seen.get(e.id)?.pos || e.pos, at = project(pos[0], pos[1] + e.h + 0.3, pos[2], W, H)
-    if (at) hud.fillText(e.name, ...at)
+    if (at) nameTag(label, ...at)
+  }
+  for (const s of world.spawners || []) {
+    const at = Math.hypot(s.at[0] - cam.pos[0], s.at[1] - cam.pos[1], s.at[2] - cam.pos[2]) < 12 && project(s.at[0] + 0.5, s.at[1] + 1.3, s.at[2] + 0.5, W, H)
+    if (at) nameTag(spawnerName(s), ...at)
   }
 }
 
+function hudItem (it, x, y) {
+  const img = picture(it.name)
+  if (img) hud.drawImage(img, x, y, 16 * K, 16 * K)
+  else { hud.fillStyle = '#fff'; hud.textAlign = 'right'; hud.fillText(it.name.slice(0, 4), x + 16 * K, y + 10 * K) }
+  if (it.max && it.damage) {
+    const left = 1 - it.damage / it.max
+    hud.fillStyle = '#000'; hud.fillRect(x + 2 * K, y + 13 * K, 13 * K, 2 * K)
+    hud.fillStyle = `hsl(${left * 120},100%,45%)`; hud.fillRect(x + 2 * K, y + 13 * K, Math.round(13 * left) * K, K)
+  }
+  if (it.count > 1) { hud.textAlign = 'right'; hud.fillStyle = '#000'; hud.fillText(it.count, x + 18 * K, y + 18 * K); hud.fillStyle = '#fff'; hud.fillText(it.count, x + 17 * K, y + 17 * K) }
+}
+// the name that pops up above the hotbar when you change item
+let heldKey = '', heldAt = 0
+function heldName (W, top) {
+  const it = state.hotbar[state.slot], key = it ? state.slot + it.name + it.label : ''
+  if (key !== heldKey) { heldKey = key; heldAt = performance.now() }
+  const age = performance.now() - heldAt
+  if (!it || age > 2000) return
+  hud.globalAlpha = Math.min(1, (2000 - age) / 400); hud.textAlign = 'center'; hud.font = `${it.renamed ? 'italic ' : ''}${8 * K}px monospace`
+  colored(it.label + (it.mob ? ` (${it.mob})` : ''), W / 2, top - 30 * K)
+  hud.globalAlpha = 1; hud.font = `bold ${8 * K}px monospace`
+}
+// text with Minecraft's § colour codes, centred on x
+function colored (textWith, x, y) {
+  const plain = textWith.replace(/§./g, '')
+  let at = x - hud.measureText(plain).width / 2, colour = '#fff'
+  hud.textAlign = 'left'
+  for (const part of textWith.split(/(§.)/)) {
+    if (part[0] === '§') { colour = COLORS[part[1]] || (part[1] === 'r' ? '#fff' : colour); continue }
+    hud.fillStyle = '#000a'; hud.fillText(part, at + K * 0.8, y + K * 0.8)
+    hud.fillStyle = colour; hud.fillText(part, at, y)
+    at += hud.measureText(part).width
+  }
+}
+function nameTag (label, x, y) {
+  const w = hud.measureText(label.replace(/§./g, '')).width
+  hud.fillStyle = '#0006'; hud.fillRect(x - w / 2 - 2 * K, y - 7 * K, w + 4 * K, 9 * K)
+  colored(label, x, y)
+}
+const spawnerName = s => (s.mob ? s.mob + ' ' : 'Empty ') + 'Spawner'
 // the arm or held item, bobbing as you walk and swinging when you hit
 let swingAt = 0, bob = 0, bobAmount = 0
 function drawHand (W, H) {
   const t = Math.min(1, (performance.now() - swingAt) / 280), swing = Math.sin(t * Math.PI)
-  const held = state.hotbar[state.slot] && icon(state.hotbar[state.slot].name)
+  const held = state.hotbar[state.slot] && picture(state.hotbar[state.slot].name)
   hud.save()
   hud.translate(W * 0.82 + Math.sin(bob) * 7 * K * bobAmount - swing * 40 * K, H - 30 * K + Math.abs(Math.cos(bob)) * 5 * K * bobAmount - swing * 8 * K)
   hud.rotate(-0.25 - swing * 0.7)
-  if (held) hud.drawImage(held, 0, 0, 16, 16, -30 * K, -50 * K, 60 * K, 60 * K)
+  if (held) hud.drawImage(held, -30 * K, -50 * K, 60 * K, 60 * K)
   else if (skinReady && !state.hotbar[state.slot]) { hud.rotate(-0.3); hud.drawImage(skin.arm, 44, 20, 4, 12, -12 * K, -54 * K, 30 * K, 92 * K) }
   hud.restore()
 }
@@ -383,7 +443,7 @@ function showBots (bots) {
   botsShown = text
   $('bots').replaceChildren(...bots.map(b => new Option(`${b.id}. ${b.name} (${b.status})`, b.id, false, b.selected)))
 }
-const clearView = () => { state = world = null; worldText = ''; skyAt = null; $('gl').style.background = ''; seen.clear(); cam.pos = null; lastTurn = 0; turn = [0, 0]; bag = false; $('win').style.display = 'none'; $('log').textContent = ''; gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT) }
+const clearView = () => { state = world = null; worldText = ''; skyAt = null; $('gl').style.background = ''; seen.clear(); heldKey = ''; cam.pos = null; lastTurn = 0; turn = [0, 0]; bag = false; $('win').style.display = 'none'; $('log').textContent = ''; gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT) }
 $('bots').onchange = async () => {
   for (const k of Object.keys(keys)) keys[k] = false
   attack(false); clearView()
@@ -399,44 +459,6 @@ loop('/state', 60, text => {
   $('log').textContent = s.chat.slice(innerHeight < 500 ? -4 : -8).join('\n')
 })
 frame()
-
-// ---------- chest and inventory screen
-let bag = false, half = false, quick = false, drawn = ''
-function slotEl (item, n) {
-  const el = document.createElement('div'); el.className = 'slot'; el.title = item ? item.name : ''
-  if (item) {
-    const img = new Image(), paths = ['items/' + item.name, 'blocks/' + item.name, 'blocks/' + item.name + '_front', 'blocks/' + item.name + '_side']
-    img.onerror = () => { if (paths.length) img.src = RAW + paths.shift() + '.png'; else { const t = document.createElement('i'); t.textContent = item.name.replace(/_/g, ' '); img.replaceWith(t) } }
-    img.onerror(); el.appendChild(img)
-    if (item.count > 1) { const c = document.createElement('b'); c.textContent = item.count; el.appendChild(c) }
-  }
-  if (n >= 0) {
-    el.onpointerdown = e => { e.preventDefault(); act({ type: 'click', slot: n, button: half || e.button === 2 ? 1 : 0, shift: quick || e.shiftKey }) }
-    el.oncontextmenu = e => e.preventDefault()
-  }
-  return el
-}
-function drawWindow () {
-  const w = state.window, show = w.open || bag
-  $('win').style.display = show ? 'block' : 'none'
-  if (!show) { drawn = ''; return }
-  if (document.pointerLockElement) document.exitPointerLock()
-  const now = JSON.stringify([w, half, quick])
-  if (now === drawn) return // redraw only on change, so taps are not lost
-  drawn = now
-  const box = $('win'); box.textContent = ''
-  const title = document.createElement('div'); title.textContent = w.title; box.appendChild(title)
-  const grid = (from, to) => { const g = document.createElement('div'); g.className = 'grid'; for (let n = from; n < to; n++) g.appendChild(slotEl(w.slots[n], n)); box.appendChild(g) }
-  grid(0, w.split); grid(w.split, w.split + 27); grid(w.split + 27, w.split + 36)
-  if (!w.open && w.slots[45] !== undefined) grid(45, 46) // off hand
-  const button = (text, on, fn) => { const b = document.createElement('button'); b.textContent = text; if (on) b.className = 'down'; b.onclick = fn; box.appendChild(b) }
-  button('Close', false, closeWindow)
-  button('Half / one', half, () => { half = !half; drawWindow() })
-  button('Quick move', quick, () => { quick = !quick; drawWindow() })
-  if (w.cursor) { const held = slotEl(w.cursor, -1); held.style.cssText = '--s:34px;display:inline-block;vertical-align:bottom'; box.appendChild(held) }
-}
-function closeWindow () { bag = false; act({ type: 'close' }); $('win').style.display = 'none' }
-$('bag').onclick = () => { if (bag || state?.window.open) return closeWindow(); bag = true; drawWindow() }
 
 // ---------- controls
 const keys = {}
@@ -560,4 +582,5 @@ onkeyup = e => {
 }
 onblur = () => { for (const k of Object.keys(keys)) press(k, false); attack(false) }
 </script>
+<script src="/inventory.js"></script>
 <script src="/panel.js"></script>
