@@ -1,6 +1,8 @@
 // play as the bot from a browser. Password protected, started with `.web <password>` in the console.
 const http = require('http')
 const fs = require('fs')
+const net = require('net')
+const recorder = require('../recorder')
 const zlib = require('zlib')
 const path = require('path')
 const { Vec3 } = require('vec3')
@@ -8,7 +10,7 @@ const { log } = require('../util')
 
 const CONFIG = path.join(__dirname, '../../data/web.json')
 const R = 24, DOWN = 10, UP = 14 // size of the world slice sent to the browser
-let bot = null, ctx = null, server = null, lastSeen = 0, lastInput = 0, fails = [], cache = null
+let bot = null, ctx = null, server = null, web = null, lastSeen = 0, lastInput = 0, fails = [], cache = null
 const fleet = require('../fleet')
 
 const password = () => { try { return JSON.parse(fs.readFileSync(CONFIG, 'utf8')).password } catch { return null } }
@@ -152,6 +154,16 @@ function receive (req, res, use) {
     res.end(JSON.stringify(out || {}))
   })
 }
+function record (name) {
+  const cfg = require('../config.json').server
+  return recorder.start({
+    name,
+    target: { host: process.env.MC_HOST || cfg.host, port: Number(process.env.MC_PORT || cfg.port) },
+    version: process.env.MC_VERSION || cfg.version,
+    // water can only be told apart when bot 1 is close enough to have that chunk
+    inWater: p => /water/.test(bot?.entity && bot.blockAt(new Vec3(p.x, p.y + 0.2, p.z), false)?.name || '')
+  })
+}
 // start, stop and add bots, and the proxy list
 function manage (a) {
   if (a.do === 'start') fleet.startBot(a.id)
@@ -166,6 +178,8 @@ function manage (a) {
   else if (a.do === 'natural') fleet.setNatural(a.natural)
   else if (a.do === 'addmany') return fleet.addMany(a.count, a.proxy)
   else if (a.do === 'rename') return fleet.renameBot(a.id, a.name)
+  else if (a.do === 'record') return record(a.name)
+  else if (a.do === 'recordstop') recorder.stop()
   else if (a.do === 'mode') { if (['practice', 'afk', 'survival'].includes(a.mode)) require('../modes').set(a.mode) }
   else if (a.do === 'add') return fleet.addBot(a.name, a.proxy)
   else if (a.do === 'proxy') { for (const id of [].concat(a.id)) fleet.assignProxy(id, a.proxy) } else if (a.do === 'addproxy') return { name: fleet.addProxy(String(a.url || '').trim(), a.name) }
@@ -184,6 +198,13 @@ function handler (req, res) {
   // the bots page works even when nothing is in the server
   if (url.pathname === '/panel') return zipped(req, res, JSON.stringify(fleet.panel()))
   if (url.pathname === '/log') return zipped(req, res, JSON.stringify(fleet.events(url.searchParams.get('id')).slice(-100)))
+  if (url.pathname === '/train') return zipped(req, res, JSON.stringify(recorder.status()))
+  if (url.pathname === '/trainfile') {
+    const file = recorder.file(url.searchParams.get('which'))
+    if (!file || !fs.existsSync(file)) return send(404, 'text/plain', 'nothing recorded yet')
+    res.writeHead(200, { 'content-type': 'text/plain', 'cache-control': 'no-store' })
+    return fs.createReadStream(file).pipe(res)
+  }
   if (url.pathname === '/manage' && req.method === 'POST') return receive(req, res, manage)
   // choosing a bot works even while the current one is offline
   if (url.pathname === '/select' && req.method === 'POST') {
@@ -204,7 +225,20 @@ function handler (req, res) {
 function start () {
   if (server || !password()) return
   const port = Number(process.env.WEB_PORT || process.env.SERVER_PORT || 8080)
-  server = http.createServer(handler)
+  web = http.createServer(handler)
+  // one port for both: a Minecraft connection (for client training) starts differently from a browser
+  server = net.createServer(socket => {
+    socket.on('error', () => {})
+    socket.setTimeout(20000, () => socket.destroy())
+    socket.once('data', first => {
+      socket.setTimeout(0)
+      socket.pause()
+      if (first[1] === 0) return recorder.accept(socket, first)
+      socket.unshift(first)
+      web.emit('connection', socket)
+      socket.resume()
+    })
+  })
   server.on('error', e => { log('web', 'could not start: ' + e.message); server = null })
   server.listen(port, '0.0.0.0', () => log('web', `open http://<server-ip>:${port} in your browser`))
   // stop walking if the browser goes quiet, hand back to the bot if it is closed
@@ -221,8 +255,8 @@ function setPassword (pw) {
   start()
 }
 function stop () {
-  server?.closeAllConnections()
+  web?.closeAllConnections()
   server?.close()
   server = null
 }
-module.exports = { setPassword, start, stop }
+module.exports = { setPassword, start, stop, record }

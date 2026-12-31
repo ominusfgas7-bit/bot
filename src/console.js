@@ -21,7 +21,7 @@ const HELP = `commands:
   .practice pvp 30   practice with a radius  (.practice off)
   .mine oak_log 8    .house  .cancel   (bot 1)
   .web <password>    turn on the web page
-  .record            compare packets with your own client  (.record off)
+  .record <yourname>  client training: record your own Minecraft  (.record off)
   .logs              show everything, for finding problems
   .resetlogin        forget the saved /login password
   .drive <url> <pw>  .login  .googleclient <id> <secret>  .ai <key> <model>`
@@ -116,19 +116,13 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     require('./web/server').setPassword(pw)
     return log('console', 'web control ready')
   }
-  // .record captures a real client's packets to compare with the bot's
+  // .record <your name> captures a real client's packets to compare with the bot's
   if (text.startsWith('.record')) {
     const recorder = require('./recorder')
-    const web = require('./web/server')
-    if (text === '.record off') return recorder.stop() || log('console', 'not recording')
-    const cfg = require('./config.json').server
-    web.stop()
-    return recorder.start({
-      port: Number(process.env.SERVER_PORT || 8080),
-      target: { host: process.env.MC_HOST || cfg.host, port: Number(process.env.MC_PORT || cfg.port) },
-      version: process.env.MC_VERSION || cfg.version,
-      done: web.start
-    })
+    const [, name] = text.split(/\s+/)
+    if (name === 'off') return recorder.stop() || log('console', 'not recording')
+    const res = require('./web/server').record(name)
+    return res.error && log('console', res.error)
   }
   // .ai <key> <model> saves the AI settings without editing files
   if (text.startsWith('.ai ')) {
