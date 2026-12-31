@@ -35,7 +35,11 @@ async function makePicture (name) {
   const flat = img => { g.drawImage(img, 0, 0, 16, 16, 0, 0, 32, 32); return out }
   if (name === 'shield') { // only drawn from the entity skin
     const img = await load('entity/shield_base_nopattern')
-    if (img) { g.drawImage(img, 1, 1, 12, 22, 8, 3, 16, 27); return out }
+    if (img) { // turned a little, with its edge showing
+      g.setTransform(1, 0.25, 0, 1, 7, 1); g.drawImage(img, 1, 1, 12, 22, 0, 0, 16, 26)
+      g.drawImage(img, 0, 1, 1, 22, 16, 0, 3, 26); g.fillStyle = '#0007'; g.fillRect(16, 0, 3, 26)
+      return out
+    }
   }
   const alias = { compass: 'compass_16', recovery_compass: 'recovery_compass_16', clock: 'clock_00', crossbow: 'crossbow_standby' }[name]
   const item = await load('items/' + (alias || name))

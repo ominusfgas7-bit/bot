@@ -193,7 +193,7 @@ function manage (a) {
 function handler (req, res) {
   const url = new URL(req.url, 'http://x')
   const send = (code, type, body) => { res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store' }); res.end(body) }
-  if (url.pathname === '/panel.js' || url.pathname === '/inventory.js') return send(200, 'text/javascript', fs.readFileSync(path.join(__dirname, url.pathname.slice(1))))
+  if (url.pathname === '/panel.js' || url.pathname === '/inventory.js' || url.pathname === '/hand.js') return send(200, 'text/javascript', fs.readFileSync(path.join(__dirname, url.pathname.slice(1))))
   if (url.pathname === '/') return send(200, 'text/html', fs.readFileSync(path.join(__dirname, 'page.html')))
   fails = fails.filter(t => Date.now() - t < 60000)
   if (fails.length >= 10) return send(429, 'text/plain', 'too many wrong passwords, wait a minute')

@@ -195,11 +195,6 @@ function skinUv (u, v, w, h, d) {
 const UV = { head: skinUv(0, 0, 8, 8, 8), body: skinUv(16, 16, 8, 12, 4), rarm: skinUv(40, 16, 4, 12, 4), larm: skinUv(32, 48, 4, 12, 4), rleg: skinUv(0, 16, 4, 12, 4), lleg: skinUv(16, 48, 4, 12, 4) }
 const seen = new Map() // smooth positions between updates
 const mobColor = name => /zombie|husk|creeper|drowned/.test(name) ? [0.3, 0.55, 0.3] : /skeleton|stray/.test(name) ? [0.75, 0.75, 0.75] : /spider|enderman/.test(name) ? [0.2, 0.15, 0.2] : /blaze|magma/.test(name) ? [0.9, 0.55, 0.1] : [0.6, 0.45, 0.35]
-function dropLook (name) {
-  const flat = !models[name] || !models[name].textures || 'layer0' in models[name].textures || models[name].textures.cross
-  if (!flat) { const l = look(name); return { tile: l.side, tint: tint(name, 'top'), flat: false } }
-  return { tile: tile(models[name]?.textures?.cross ? 'blocks/' + name : 'items/' + name), tint: [1, 1, 1], flat: true }
-}
 function buildMobs (dt) {
   const out = [], [ox, oy, oz] = world.origin, alive = new Set()
   const ease = 1 - Math.exp(-dt / 70)
@@ -223,9 +218,9 @@ function buildMobs (dt) {
       box(out, x, y, z, 0.235, 0.68, 0.24, yaw, 0.118, UV.rleg, W, -a)
       box(out, x, y, z, 0.235, 0.68, 0.24, yaw, -0.118, UV.lleg, W, a)
     } else if (e.drop) {
-      const l = dropLook(e.drop.name), t = l.tile, u = (t % 32) * 16, v = (t >> 5) * 16
-      const lift = y + 0.1 + Math.sin(performance.now() / 300 + e.id) * 0.05
-      box(out, x, lift, z, 0.28, 0.28, l.flat ? 0.01 : 0.28, performance.now() / 900, 0, { other: [u, v, u + 16, v + 16] }, l.tint)
+      const m = model3d(e.drop.name), spin = performance.now() / 900 + e.id
+      const lift = y + 0.22 + Math.sin(performance.now() / 300 + e.id) * 0.05, size = m?.kind === 'block' ? 0.25 : 0.4
+      if (m) emit(out, m, p => { const q = turnY(p.map(v => v * size), spin); return [x + q[0], lift + q[1], z + q[2]] })
     } else {
       const col = e.item ? [0.95, 0.85, 0.4] : mobColor(e.name)
       const h = e.item ? 0.25 : e.h, w = e.item ? 0.25 : e.w
@@ -270,7 +265,6 @@ function drawHud () {
     put(ui['heart/container'], hx, y); put(state.health >= i * 2 + 2 ? ui['heart/full'] : state.health > i * 2 ? ui['heart/half'] : null, hx, y)
     put(ui.food_empty, fx, y); put(state.food >= i * 2 + 2 ? ui.food_full : state.food > i * 2 ? ui.food_half : null, fx, y)
   }
-  drawHand(W, H)
   if (!world || !cam.pos) return
   outline(W, H)
   // name tags: players, renamed mobs and what each spawner makes
@@ -327,18 +321,8 @@ function nameTag (label, x, y) {
   colored(label, x, y)
 }
 const spawnerName = s => (s.mob ? s.mob + ' ' : 'Empty ') + 'Spawner'
-// the arm or held item, bobbing as you walk and swinging when you hit
+// walking bob and the swing when you hit
 let swingAt = 0, bob = 0, bobAmount = 0
-function drawHand (W, H) {
-  const t = Math.min(1, (performance.now() - swingAt) / 280), swing = Math.sin(t * Math.PI)
-  const held = state.hotbar[state.slot] && picture(state.hotbar[state.slot].name)
-  hud.save()
-  hud.translate(W * 0.82 + Math.sin(bob) * 7 * K * bobAmount - swing * 40 * K, H - 30 * K + Math.abs(Math.cos(bob)) * 5 * K * bobAmount - swing * 8 * K)
-  hud.rotate(-0.25 - swing * 0.7)
-  if (held) hud.drawImage(held, -30 * K, -50 * K, 60 * K, 60 * K)
-  else if (skinReady && !state.hotbar[state.slot]) { hud.rotate(-0.3); hud.drawImage(skin.arm, 44, 20, 4, 12, -12 * K, -54 * K, 30 * K, 92 * K) }
-  hud.restore()
-}
 // screen position of a point in the world, or null when it is behind us
 function project (px, py, pz, W, H) {
   const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch)
@@ -414,6 +398,7 @@ function frame (now) {
     gl.uniform2f(uRot, cam.yaw, cam.pitch); gl.uniform1f(uAspect, innerWidth / innerHeight)
     gl.uniform1f(uAlpha, 1); draw(solid); draw(mobs)
     gl.enable(gl.BLEND); gl.depthMask(false); gl.uniform1f(uAlpha, 0.65); draw(liquid); gl.depthMask(true); gl.disable(gl.BLEND)
+    drawHand()
     $('info').textContent = (state.manual ? 'YOU are playing' : 'bot: ' + state.task) + (debug ? `\n${fps} fps x${scale}\nXYZ ${state.pos.map(v => v.toFixed(2)).join(' / ')}` : '')
   }
   drawHud()
@@ -583,4 +568,5 @@ onkeyup = e => {
 onblur = () => { for (const k of Object.keys(keys)) press(k, false); attack(false) }
 </script>
 <script src="/inventory.js"></script>
+<script src="/hand.js"></script>
 <script src="/panel.js"></script>
