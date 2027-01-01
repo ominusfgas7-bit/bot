@@ -95,6 +95,8 @@ const POSE = {
   block: { 1: [[0, 45, 0], [0, 0, 0], 0.4], '-1': [[0, 135, 0], [0, 0, 0], 0.4] },
   shield: { 1: [[0, 180, 5], [-10, 2, -10], 1.25], '-1': [[0, -180, -5], [-10, 0, -10], 1.25] }
 }
+// the right arm's place in the skin, which sits in the atlas at 448,448
+const ARM = (() => { const r = (x, y, w, h) => [488 + x, 464 + y, 488 + x + w, 464 + y + h]; return { top: r(4, 0, 4, 4), bottom: r(8, 0, 4, 4), east: r(0, 4, 4, 12), north: r(4, 4, 4, 12), west: r(8, 4, 4, 12), south: r(12, 4, 4, 12) } })()
 const handMesh = { buf: gl.createBuffer(), n: 0 }
 let shown = '', raisedAt = 0
 function buildHand () {
@@ -122,14 +124,14 @@ function buildHand () {
     const m = model3d(held.name)
     if (m) emit(out, m, place(1, m.kind, equip, swinging))
   } else if (skinReady) { // bare arm
-    const arm = UV.rarm
+    const arm = ARM
     for (const [face, , light, corners] of FACES) {
       const pts = corners.map(k => {
         let p = [(k[0] - 0.5) * 0.25, (0.5 - k[1]) * 0.75, (k[2] - 0.5) * 0.25].map(v => v * small)
         p = turnZ(turnX(p, rad(-68 - 40 * Math.sin(root * Math.PI))), rad(22))
         return shift(p, 0.57 * narrow + sway[0] - 0.3 * Math.sin(root * Math.PI), -0.5 + lift - equip * 0.6 + sway[1], -0.95)
       })
-      quad(out, pts, ...(arm[face] || arm.other), [light, light, light])
+      quad(out, pts, ...arm[face], [light, light, light])
     }
   }
   if (state.offhand) {

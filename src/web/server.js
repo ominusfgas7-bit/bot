@@ -84,6 +84,31 @@ function windowView () {
 }
 let clicks = Promise.resolve() // one click at a time, in order
 
+// how an entity should be drawn: hidden, small, sized, or wearing a player's skin
+function looks (e) {
+  const keys = bot.registry.entitiesByName[e.name]?.metadataKeys || [], meta = k => keys.includes(k) ? e.metadata?.[keys.indexOf(k)] : undefined
+  const out = {}
+  if ((e.metadata?.[0] || 0) & 0x20) out.invisible = true
+  if (e.metadata?.[3]) out.showName = true
+  if (meta('baby') === true) out.baby = true
+  if (e.name === 'slime' || e.name === 'magma_cube') out.size = meta('size') || Math.max(1, Math.round((e.width || 0.52) / 0.52))
+  const skin = e.type === 'player' && bot.players[e.username]?.skinData
+  const hash = /\/texture\/([0-9a-f]{20,80})$/.exec(skin?.url || '')?.[1]
+  if (hash) { out.skin = hash; out.slim = skin.model === 'slim' }
+  return out
+}
+// a browser may not use skin pictures straight from Mojang's server, so they pass through here
+const skinCache = new Map()
+async function skinPicture (hash) {
+  if (!/^[0-9a-f]{20,80}$/.test(hash)) throw new Error('bad skin')
+  if (!skinCache.has(hash)) {
+    const res = await fetch('https://textures.minecraft.net/texture/' + hash, { signal: AbortSignal.timeout(8000) })
+    if (!res.ok) throw new Error('no skin')
+    if (skinCache.size > 300) skinCache.clear()
+    skinCache.set(hash, Buffer.from(await res.arrayBuffer()))
+  }
+  return skinCache.get(hash)
+}
 // everything that changes quickly
 function snapshot () {
   const me = bot.entity.position
@@ -93,7 +118,7 @@ function snapshot () {
     manual: !!ctx.manual, task: ctx.current || '', slot: bot.quickBarSlot, chat: fleet.selected().chat, window: windowView(), bots: botList(),
     hotbar: bot.inventory.slots.slice(36, 45).map(item),
     entities: Object.values(bot.entities).filter(e => e !== bot.entity && e.position.distanceTo(me) < R)
-      .map(e => ({ id: e.id, pitch: e.pitch || 0, name: e.username || e.name, player: e.type === 'player', item: e.name === 'item', custom: items.text(bot, e.metadata?.[2]), drop: e.name === 'item' ? item(e.getDroppedItem?.()) : undefined, h: e.height || 1.8, w: e.width || 0.6, yaw: e.yaw, pos: [e.position.x, e.position.y, e.position.z] }))
+      .map(e => ({ id: e.id, pitch: e.pitch || 0, name: e.username || e.name, player: e.type === 'player', item: e.name === 'item', custom: items.text(bot, e.metadata?.[2]), ...looks(e), drop: e.name === 'item' ? item(e.getDroppedItem?.()) : undefined, h: e.height || 1.8, w: e.width || 0.6, yaw: e.yaw, pos: [e.position.x, e.position.y, e.position.z] }))
   }
 }
 const looking = () => bot.entityAtCursor?.(3.5)
@@ -193,7 +218,8 @@ function manage (a) {
 function handler (req, res) {
   const url = new URL(req.url, 'http://x')
   const send = (code, type, body) => { res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store' }); res.end(body) }
-  if (url.pathname === '/panel.js' || url.pathname === '/inventory.js' || url.pathname === '/hand.js') return send(200, 'text/javascript', fs.readFileSync(path.join(__dirname, url.pathname.slice(1))))
+  if (url.pathname === '/panel.js' || url.pathname === '/inventory.js' || url.pathname === '/hand.js' || url.pathname === '/mobs.js') return send(200, 'text/javascript', fs.readFileSync(path.join(__dirname, url.pathname.slice(1))))
+  if (url.pathname === '/mobs.json') return send(200, 'application/json', fs.readFileSync(path.join(__dirname, 'mobs.json')))
   if (url.pathname === '/') return send(200, 'text/html', fs.readFileSync(path.join(__dirname, 'page.html')))
   fails = fails.filter(t => Date.now() - t < 60000)
   if (fails.length >= 10) return send(429, 'text/plain', 'too many wrong passwords, wait a minute')
@@ -211,6 +237,7 @@ function handler (req, res) {
     return fs.createReadStream(file).pipe(res)
   }
   if (url.pathname === '/manage' && req.method === 'POST') return receive(req, res, manage)
+  if (url.pathname === '/skin') return skinPicture(url.searchParams.get('h') || '').then(png => send(200, 'image/png', png), () => send(404, 'text/plain', 'no skin'))
   // choosing a bot works even while the current one is offline
   if (url.pathname === '/select' && req.method === 'POST') {
     release()

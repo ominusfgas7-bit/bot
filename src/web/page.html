@@ -174,30 +174,11 @@ function build () {
   }
   upload(solid, s); upload(liquid, w)
 }
-// players look like Steve (head turns, arms and legs swing), mobs are coloured shapes
-function box (out, x, y, z, w, h, d, yaw, ox, uv, col, swing = 0, pivot = h) {
-  const c = Math.cos(yaw), s = Math.sin(yaw), cs = Math.cos(swing), ss = Math.sin(swing)
-  for (const [face, , light, corners] of FACES) {
-    const pts = corners.map(k => {
-      const lx = ox + (k[0] - 0.5) * w, ly0 = k[1] * h - pivot, lz0 = (k[2] - 0.5) * d
-      const ly = ly0 * cs + lz0 * ss + pivot, lz = lz0 * cs - ly0 * ss // tilt around the joint
-      return [x + lx * c + lz * s, y + ly, z - lx * s + lz * c]
-    })
-    const r = uv[face] || uv.other
-    quad(out, pts, ...r, col.map(v => v * light))
-  }
-}
-// the standard skin layout: box size in pixels and where it starts in the skin file
-function skinUv (u, v, w, h, d) {
-  const r = (x, y, rw, rh) => [448 + x, 448 + y, 448 + x + rw, 448 + y + rh]
-  return { top: r(u + d, v, w, d), bottom: r(u + d + w, v, w, d), east: r(u, v + d, d, h), north: r(u + d, v + d, w, h), west: r(u + d + w, v + d, d, h), south: r(u + d * 2 + w, v + d, w, h), other: r(u, v + d, d, h) }
-}
-const UV = { head: skinUv(0, 0, 8, 8, 8), body: skinUv(16, 16, 8, 12, 4), rarm: skinUv(40, 16, 4, 12, 4), larm: skinUv(32, 48, 4, 12, 4), rleg: skinUv(0, 16, 4, 12, 4), lleg: skinUv(16, 48, 4, 12, 4) }
 const seen = new Map() // smooth positions between updates
-const mobColor = name => /zombie|husk|creeper|drowned/.test(name) ? [0.3, 0.55, 0.3] : /skeleton|stray/.test(name) ? [0.75, 0.75, 0.75] : /spider|enderman/.test(name) ? [0.2, 0.15, 0.2] : /blaze|magma/.test(name) ? [0.9, 0.55, 0.1] : [0.6, 0.45, 0.35]
 function buildMobs (dt) {
   const out = [], [ox, oy, oz] = world.origin, alive = new Set()
   const ease = 1 - Math.exp(-dt / 70)
+  mobLists.clear()
   for (const e of state.entities) {
     let m = seen.get(e.id)
     if (!m || Math.hypot(...e.pos.map((v, i) => v - m.pos[i])) > 6) seen.set(e.id, m = { pos: [...e.pos], yaw: e.yaw, step: 0, speed: 0 })
@@ -208,30 +189,20 @@ function buildMobs (dt) {
     const moved = Math.hypot(m.pos[0] - before[0], m.pos[2] - before[2])
     m.speed += (Math.min(1, moved / Math.max(dt, 1) * 250) - m.speed) * 0.15
     m.step += moved * 3.2
-    const x = m.pos[0] - ox, y = m.pos[1] - oy, z = m.pos[2] - oz, white = [4, 4, 12, 12]
-    if (e.player && skinReady) {
-      const W = [1, 1, 1], yaw = m.yaw, a = Math.sin(m.step) * m.speed * 0.9
-      box(out, x, y + 1.35, z, 0.47, 0.47, 0.47, yaw, 0, UV.head, W, -e.pitch, 0)
-      box(out, x, y + 0.68, z, 0.47, 0.68, 0.24, yaw, 0, UV.body, W)
-      box(out, x, y + 0.68, z, 0.235, 0.68, 0.24, yaw, 0.353, UV.rarm, W, a, 0.6)
-      box(out, x, y + 0.68, z, 0.235, 0.68, 0.24, yaw, -0.353, UV.larm, W, -a, 0.6)
-      box(out, x, y, z, 0.235, 0.68, 0.24, yaw, 0.118, UV.rleg, W, -a)
-      box(out, x, y, z, 0.235, 0.68, 0.24, yaw, -0.118, UV.lleg, W, a)
-    } else if (e.drop) {
-      const m = model3d(e.drop.name), spin = performance.now() / 900 + e.id
-      const lift = y + 0.22 + Math.sin(performance.now() / 300 + e.id) * 0.05, size = m?.kind === 'block' ? 0.25 : 0.4
-      if (m) emit(out, m, p => { const q = turnY(p.map(v => v * size), spin); return [x + q[0], lift + q[1], z + q[2]] })
-    } else {
-      const col = e.item ? [0.95, 0.85, 0.4] : mobColor(e.name)
-      const h = e.item ? 0.25 : e.h, w = e.item ? 0.25 : e.w
-      box(out, x, y + (e.item ? Math.sin(performance.now() / 300 + e.id) * 0.05 + 0.1 : 0), z, w, h, w, e.item ? performance.now() / 900 : m.yaw, 0, { other: white }, col)
+    const x = m.pos[0] - ox, y = m.pos[1] - oy, z = m.pos[2] - oz
+    if (e.drop) {
+      const d = model3d(e.drop.name), spin = performance.now() / 900 + e.id
+      const lift = y + 0.22 + Math.sin(performance.now() / 300 + e.id) * 0.05, size = d?.kind === 'block' ? 0.25 : 0.4
+      if (d) emit(out, d, p => { const q = turnY(p.map(v => v * size), spin); return [x + q[0], lift + q[1], z + q[2]] })
+    } else if (!e.invisible) {
+      const model = e.player ? playerModel(e.skin, e.slim) : mobModel(e.name)
+      if (model) addMob(mobLists, e.player ? 'player' : e.name, model, [x, y, z], { yaw: m.yaw, pitch: e.pitch, step: m.step, speed: m.speed }, (e.size || 1) * (e.baby ? 0.5 : 1))
     }
   }
   for (const id of seen.keys()) if (!alive.has(id)) seen.delete(id)
-  for (const s of world.spawners || []) {
-    if (!s.mob) continue
-    const x = s.at[0] - ox + 0.5, y = s.at[1] - oy + 0.25, z = s.at[2] - oz + 0.5
-    box(out, x, y, z, 0.3, 0.45, 0.3, performance.now() / 400, 0, { other: [4, 4, 12, 12] }, mobColor(s.mob.toLowerCase()))
+  for (const s of world.spawners || []) { // the little mob turning inside
+    const name = s.mob?.toLowerCase().replace(/ /g, '_'), model = name && mobModel(name)
+    if (model) addMob(mobLists, name, model, [s.at[0] - ox + 0.5, s.at[1] - oy + 0.2, s.at[2] - oz + 0.5], { yaw: performance.now() / 400, pitch: 0, step: 0, speed: 0 }, 0.3)
   }
   upload(mobs, out)
 }
@@ -269,9 +240,11 @@ function drawHud () {
   outline(W, H)
   // name tags: players, renamed mobs and what each spawner makes
   hud.textAlign = 'center'; hud.font = `${6 * K}px monospace`
+  // like Java: players always, a named mob when you look at it (or when the server keeps its name showing)
   for (const e of state.entities) {
-    const label = e.custom || (e.player && e.name)
-    if (!label) continue
+    if (!e.player && !(e.custom && (e.showName || lookingAt(e, W, H)))) continue
+    const label = e.custom && !e.player ? e.custom : e.name
+    if (e.invisible && !e.showName) continue
     const pos = seen.get(e.id)?.pos || e.pos, at = project(pos[0], pos[1] + e.h + 0.3, pos[2], W, H)
     if (at) nameTag(label, ...at)
   }
@@ -314,6 +287,15 @@ function colored (textWith, x, y) {
     hud.fillStyle = colour; hud.fillText(part, at, y)
     at += hud.measureText(part).width
   }
+}
+// is the crosshair on this entity
+function lookingAt (e, W, H) {
+  const pos = seen.get(e.id)?.pos || e.pos
+  if (Math.hypot(pos[0] - cam.pos[0], pos[2] - cam.pos[2]) > 8) return false
+  const feet = project(pos[0], pos[1], pos[2], W, H), top = project(pos[0], pos[1] + e.h, pos[2], W, H)
+  if (!feet || !top) return false
+  const wide = Math.max(Math.abs(feet[1] - top[1]) * e.w / e.h / 2, 6)
+  return Math.abs((feet[0] + top[0]) / 2 - W / 2) < wide && H / 2 > top[1] && H / 2 < feet[1]
 }
 function nameTag (label, x, y) {
   const w = hud.measureText(label.replace(/§./g, '')).width
@@ -396,7 +378,7 @@ function frame (now) {
     const o = world.origin
     gl.uniform3f(uEye, cam.pos[0] - o[0], cam.pos[1] - o[1] + eye(), cam.pos[2] - o[2])
     gl.uniform2f(uRot, cam.yaw, cam.pitch); gl.uniform1f(uAspect, innerWidth / innerHeight)
-    gl.uniform1f(uAlpha, 1); draw(solid); draw(mobs)
+    gl.uniform1f(uAlpha, 1); draw(solid); draw(mobs); drawMobs()
     gl.enable(gl.BLEND); gl.depthMask(false); gl.uniform1f(uAlpha, 0.65); draw(liquid); gl.depthMask(true); gl.disable(gl.BLEND)
     drawHand()
     $('info').textContent = (state.manual ? 'YOU are playing' : 'bot: ' + state.task) + (debug ? `\n${fps} fps x${scale}\nXYZ ${state.pos.map(v => v.toFixed(2)).join(' / ')}` : '')
@@ -569,4 +551,5 @@ onblur = () => { for (const k of Object.keys(keys)) press(k, false); attack(fals
 </script>
 <script src="/inventory.js"></script>
 <script src="/hand.js"></script>
+<script src="/mobs.js"></script>
 <script src="/panel.js"></script>
