@@ -126,7 +126,8 @@ Opens first, password locked. Tabs:
 - **Proxy**: saved SOCKS5 proxies (`data/proxies.json`), with a test button.
 - **Natural mode** (Settings): a changing number of bots stay in for a while, leave and come back, like real players. Bot 1 stays.
 - **Play view**: Java-style inventory, chest, furnace and other screens with item tooltips (renamed items, lore, enchantments, durability). Tap or click to move, hold or right-click for half/one, `Q` drops, `1`-`9` swap with the hotbar. Spawners show which mob they make.
-- **Mobs and players**: textured models for mobs, animals and players (with their skins). Models and textures load from Mojang's [bedrock-samples](https://github.com/Mojang/bedrock-samples). As in Java, a named mob shows its name when you look at it.
+- **Mobs and players**: textured models for mobs, animals and players (with their skins). Models and textures load from Mojang's [bedrock-samples](https://github.com/Mojang/bedrock-samples). As in Java, a named mob shows its name when you look at it. Armor (with leather dye), held items, elytra, sheep and villager colours, horse markings, arrows, XP orbs, thrown items and TNT are drawn, with walking, swinging, sneaking, sitting, hurt and death animations.
+- **Resource packs**: Settings, then Resource pack, and pick a Java pack `.zip`. It replaces block, item, HUD, armor and some mob textures. It is saved in that browser only, so add it on each device. Textures above 32x are scaled down. Sounds and custom models are not used.
 - **Train**: type your Minecraft name, start recording, then join the bot control address (`ip:port`) with Minecraft. Every packet you send is saved (chat and command text blanked) next to the bot's, with a report. Only that name gets through, and only while recording.
 - **Settings**: bot 1's mode and all the timings (`data/settings.json`).
 

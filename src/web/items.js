@@ -39,6 +39,8 @@ function item (bot, i, inside) {
     ench = [].concat(ench?.enchantments || ench || [])
     if (ench.length) out.ench = ench.map(e => [pretty(e.name || bot.registry.enchantments[e.id]?.name || 'enchantment ' + e.id), e.level || e.lvl])
     out.glint = !!(ench.length || get('enchantment_glint_override') || /enchanted_(book|golden_apple)/.test(i.name))
+    const dye = get('dyed_color')
+    if (dye !== undefined) out.dye = dye.color ?? dye.rgb ?? dye
     const max = get('max_damage') || i.maxDurability
     if (max) { out.max = max; out.damage = i.durabilityUsed || 0 }
     // a spawner or spawn egg: say which mob

@@ -9,7 +9,7 @@ const load = path => new Promise(done => image(path, done, () => done(null)))
 const canvas = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h })
 function tinted (img, col, light) {
   const c = canvas(16, 16), g = c.getContext('2d')
-  g.drawImage(img, 0, 0, 16, 16, 0, 0, 16, 16)
+  g.drawImage(img, 0, 0, img.width, img.width, 0, 0, 16, 16)
   const d = g.getImageData(0, 0, 16, 16)
   for (let i = 0; i < d.data.length; i += 4) for (let k = 0; k < 3; k++) d.data[i + k] *= col[k] * light
   g.putImageData(d, 0, 0)
@@ -32,7 +32,7 @@ async function chestFaces (name) {
 }
 async function makePicture (name) {
   const out = canvas(32, 32), g = out.getContext('2d'); g.imageSmoothingEnabled = false
-  const flat = img => { g.drawImage(img, 0, 0, 16, 16, 0, 0, 32, 32); return out }
+  const flat = img => { g.drawImage(img, 0, 0, img.width, img.width, 0, 0, 32, 32); return out }
   if (name === 'shield') { // only drawn from the entity skin
     const img = await load('entity/shield_base_nopattern')
     if (img) { // turned a little, with its edge showing

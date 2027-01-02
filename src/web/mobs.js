@@ -69,7 +69,7 @@ function boxFaces (cube, boneMirror) {
     ['north', 0.8, [[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]]], ['south', 0.8, [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]]],
     ['east', 0.65, [[x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]]], ['west', 0.65, [[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]]],
     ['up', 1, [[x1, y1, z0], [x0, y1, z0], [x0, y1, z1], [x1, y1, z1]]], ['down', 0.5, [[x1, y0, z0], [x0, y0, z0], [x0, y0, z1], [x1, y0, z1]]]
-  ].filter(([k]) => uv[k]).map(([k, light, corners]) => ({ corners, uv: uv[k], light }))
+  ].filter(([k]) => uv[k]).map(([k, light, corners]) => ({ corners, uv: uv[k], light, puffed: i > 0 }))
 }
 const turn3 = (p, r, o) => { // rotate around the point o by degrees, z first
   let q = [p[0] - o[0], p[1] - o[1], p[2] - o[2]]
@@ -93,21 +93,38 @@ function makeBones (geo, name) {
     }
     const chain = []
     for (let x = b, n = 0; x && n < 12; x = byName.get(x.parent?.toLowerCase()), n++) chain.push({ name: x.name.toLowerCase(), pivot: x.pivot || [0, 0, 0], rot: x.rotation ? flipX(x.rotation) : null })
-    return { faces, chain, x: (b.cubes[0].origin[0] + b.cubes[0].size[0] / 2) }
+    const all = faces.flatMap(f => f.corners), lo = [0, 1, 2].map(k => Math.min(...all.map(p => p[k]))), hi = [0, 1, 2].map(k => Math.max(...all.map(p => p[k])))
+    return { faces, chain, x: (b.cubes[0].origin[0] + b.cubes[0].size[0] / 2), lo, hi }
   })
 }
 
-const mobModels = {}
-function mobModel (name) {
-  const key = /_chest_boat$|_chest_raft$/.test(name) ? 'chest_boat' : /_boat$|_raft$/.test(name) ? 'boat' : /minecart$/.test(name) ? 'minecart' : name === 'giant' ? 'zombie' : name === 'illusioner' ? 'evoker' : name
+// mob textures that a Java resource pack lays out the same way, so a pack can replace them
+const PACKABLE = { zombie: 'zombie/zombie', husk: 'zombie/husk', skeleton: 'skeleton/skeleton', stray: 'skeleton/stray', wither_skeleton: 'skeleton/wither_skeleton', creeper: 'creeper/creeper', enderman: 'enderman/enderman', spider: 'spider/spider', cave_spider: 'spider/cave_spider' }
+// one texture from the layers drawn over each other, or the resource pack's own if it has one
+async function loadSkin (urls, packPaths = []) {
+  const layers = await Promise.all(urls.map(u => u.endsWith('.tga') ? tga(u) : picture2d(u)))
+  const out = document.createElement('canvas'); out.width = layers[0].width; out.height = layers[0].height
+  const g = out.getContext('2d'); g.imageSmoothingEnabled = false
+  for (const layer of layers) {
+    let img = layer
+    if (img instanceof ImageData) { img = document.createElement('canvas'); img.width = layer.width; img.height = layer.height; img.getContext('2d').putImageData(layer, 0, 0) }
+    g.drawImage(img, 0, 0, out.width, out.height)
+  }
+  return await fromPack(packPaths, out) || out
+}
+const mobModels = {}, broken = new Set() // colour variants that would not load
+function mobModel (name, variant) {
+  const base = /_chest_boat$|_chest_raft$/.test(name) ? 'chest_boat' : /_boat$|_raft$/.test(name) ? 'boat' : /minecart$/.test(name) ? 'minecart' : name === 'giant' ? 'zombie' : name === 'illusioner' ? 'evoker' : name
+  let layers = variantLayers(base, variant), key = layers ? base + ':' + variant : base
+  if (broken.has(key)) { layers = null; key = base }
   if (key in mobModels) return mobModels[key]
-  const entry = mobTable?.[key]
+  const entry = mobTable?.[base]
   if (!entry) return mobTable ? (mobModels[key] = false) : null
   mobModels[key] = null
-  const url = BEDROCK + 'textures/entity/' + entry.t
-  Promise.all([geometry(entry.g), entry.t.endsWith('.tga') ? tga(url) : picture2d(url)])
-    .then(([geo, img]) => { mobModels[key] = { bones: makeBones(geo, key), tw: geo.tw, th: geo.th, tex: glTexture(img) } })
-    .catch(e => { console.warn('model', key, e.message); mobModels[key] = false })
+  const urls = (layers || [entry.t]).map(t => BEDROCK + 'textures/entity/' + t)
+  Promise.all([geometry(entry.g), loadSkin(urls, PACKABLE[base] ? ['entity/' + PACKABLE[base]] : [])])
+    .then(([geo, img]) => { mobModels[key] = { bones: makeBones(geo, base), tw: geo.tw, th: geo.th, tex: glTexture(img) } })
+    .catch(e => { console.warn('model', key, e.message); if (layers) broken.add(key); delete mobModels[key]; if (!layers) mobModels[key] = false })
   return null
 }
 
@@ -129,7 +146,7 @@ function playerModel (hash, slim) {
   const key = (hash || 'steve') + (slim ? ':slim' : '')
   if (key in skins) return skins[key]
   skins[key] = null
-  ;(hash ? skinImage(hash) : picture2d(BEDROCK + 'textures/entity/steve.png')).then(img => { const geo = playerGeometry(slim, img.height === 32); skins[key] = { bones: makeBones(geo), tw: geo.tw, th: geo.th, tex: glTexture(img) } })
+  ;(hash ? skinImage(hash) : loadSkin([BEDROCK + 'textures/entity/steve.png'], ['entity/player/wide/steve'])).then(img => { const geo = playerGeometry(slim, img.height === 32); skins[key] = { bones: makeBones(geo), tw: geo.tw, th: geo.th, tex: glTexture(img) } })
     .catch(() => { skins[key] = hash ? { get bones () { return playerModel(null)?.bones || [] }, get tw () { return playerModel(null)?.tw || 64 }, get th () { return playerModel(null)?.th || 64 }, get tex () { return playerModel(null)?.tex || texture } } : false })
   return null
 }
@@ -137,36 +154,57 @@ function playerModel (hash, slim) {
 // ---------- posing and drawing
 const SCALE = { elder_guardian: 2.35, cave_spider: 0.7, wither_skeleton: 1.2, husk: 1.06, giant: 6, villager: 0.94, witch: 0.94, wandering_trader: 0.94, pillager: 0.94, vindicator: 0.94, evoker: 0.94, wither: 2, player: 0.94 }
 const ARMS_OUT = /^(zombie|husk|drowned|giant|zombie_villager|zombified_piglin)$/
+const FLYERS = /^(bee|bat|phantom|vex|allay|parrot|ender_dragon|breeze)$/
+// how one part turns: a list of [x, y, z, pivot?] in degrees, applied in order
 function angles (name, part, bone, pose) {
-  const swing = Math.sin(pose.step) * pose.speed * 45
-  if (part === 'head') return [pose.pitch * 180 / Math.PI, 0, 0]
+  const swing = Math.sin(pose.step) * pose.speed * 45, flat = part.replace('_', '')
+  if (part === 'head') return [[pose.pitch * 180 / Math.PI, 0, 0], [0, (pose.head || 0) * 180 / Math.PI, 0]]
   if (/spider/.test(name) && /^leg\d/.test(part)) { // eight legs spread out and down
     const side = bone.x > 0 ? 1 : -1, row = Math.floor(+part[3] / 2), yaw = [45, 22, -22, -45][row]
-    return [0, side * -yaw + swing * 0.5 * (row % 2 ? side : -side), side * -(row === 0 || row === 3 ? 40 : 32)]
+    return [[0, side * -yaw + swing * 0.5 * (row % 2 ? side : -side), side * -(row === 0 || row === 3 ? 40 : 32)]]
   }
-  if (/arm/.test(part) && ARMS_OUT.test(name)) return [85, 0, 0]
+  if (FLYERS.test(name) && /wing/.test(part) && !/tip|inner/.test(part)) return [[0, 0, (bone.x > 0 ? 1 : -1) * Math.sin(pose.time / (name === 'ender_dragon' ? 250 : 60)) * 35]]
+  if (/squid/.test(name) && /tentacle/.test(part)) return [[Math.sin(pose.time / 400) * 25, 0, 0]]
+  if (name === 'blaze' && /upbodypart/.test(flat)) return [[0, (pose.time || 0) / 12 % 360, 0, [0, 0, 0]]]
+  if (flat === 'rightarm' || flat === 'leftarm') {
+    const right = flat === 'rightarm'
+    let forward = ARMS_OUT.test(name) ? 85 : (right ? -swing : swing)
+    if (pose.sit) forward = 35
+    if (right && pose.swing !== undefined) forward += Math.sin(Math.sqrt(pose.swing) * Math.PI) * 75
+    return [[forward, 0, 0]]
+  }
   if (/leg|^haunch/.test(part) && !/foreleg.*lower|knee/.test(part)) {
     const pivot = bone.chain.find(c => c.name === part).pivot
-    return [(pivot[0] > 0) === (pivot[2] > 0) ? swing : -swing, 0, 0]
+    if (pose.sit && /^(right|left)leg$/.test(flat)) return [[80, flat[0] === 'r' ? -18 : 18, 0]]
+    return [[(pivot[0] > 0) === (pivot[2] > 0) ? swing : -swing, 0, 0]]
   }
-  if (/^(right|left)_?arm$/.test(part)) return [part.startsWith('right') ? -swing : swing, 0, 0]
   return null
 }
+const boneMoves = (name, bone, pose) => bone.chain.map(c => [c, [...(angles(name, c.name, bone, pose) || []), ...(c.rot ? [c.rot] : [])]])
+// bend one point of a part, then the whole body: sneaking leans it, dying tips it over
+function poseAll (p, moves, pose, part) {
+  for (const [c, turns] of moves) for (const r of turns) p = turn3(p, r, r[3] || c.pivot)
+  if (pose.sneak && !/leg/.test(part)) { p = turn3(p, [-28, 0, 0], [0, 12, 0]); p = [p[0], p[1] - 2, p[2]] }
+  if (pose.die) p = turnZ(p, pose.die * Math.PI / 2)
+  return p
+}
 // add one mob to the list for its texture: base = feet in world space, pose = how it stands
-function addMob (lists, name, model, base, pose, scale = 1) {
+function addMob (lists, name, model, base, pose, scale = 1, tint = [1, 1, 1], opts = {}) {
   let list = lists.get(model.tex)
   if (!list) lists.set(model.tex, list = [])
   const size = scale * (SCALE[name] || 1) / 16
   for (const bone of model.bones) {
-    const moves = bone.chain.map(c => [c, [angles(name, c.name, bone, pose), c.rot]])
+    const moves = boneMoves(name, bone, pose)
     for (const face of bone.faces) {
+      if (face.puffed && opts.sheared) continue
       const pts = face.corners.map(p => {
-        for (const [c, turns] of moves) for (const r of turns) if (r) p = turn3(p, r, c.pivot)
+        p = poseAll(p, moves, pose, bone.chain[0].name)
         const q = turnY([p[0] * size, p[1] * size, p[2] * size], pose.yaw)
         return [q[0] + base[0], q[1] + base[1], q[2] + base[2]]
       })
+      const wool = face.puffed && opts.wool, col = tint.map((t, i) => face.light * t * (wool ? wool[i] : 1) * (pose.hurt && i ? 0.4 : 1))
       const [u0, v0, u1, v1] = face.uv, uv = [[u0, v1], [u1, v1], [u1, v0], [u0, v0]]
-      for (const i of [0, 1, 2, 0, 2, 3]) list.push(...pts[i], uv[i][0] / model.tw, uv[i][1] / model.th, face.light, face.light, face.light)
+      for (const i of [0, 1, 2, 0, 2, 3]) list.push(...pts[i], uv[i][0] / model.tw, uv[i][1] / model.th, ...col)
     }
   }
 }

@@ -3,13 +3,13 @@
 const models3d = {}
 function putTile (img) {
   const n = nextTile++, x = (n % 32) * 16, y = (n >> 5) * 16
-  ac.clearRect(x, y, 16, 16); ac.drawImage(img, 0, 0, 16, 16, x, y, 16, 16); atlasDirty = true
+  ac.clearRect(x, y, 16, 16); ac.drawImage(img, 0, 0, img.width, img.width, x, y, 16, 16); atlasDirty = true
   return [x, y]
 }
 // a model is a list of faces: 4 corners in a -0.5..0.5 box, atlas region, colour
 function extrude (img) {
-  const [x, y] = putTile(img), px = ac.getImageData(x, y, 16, 16).data, out = []
-  const solid = (i, j) => i >= 0 && j >= 0 && i < 16 && j < 16 && px[(j * 16 + i) * 4 + 3] > 100
+  const [x, y] = putTile(img), px = ac.getImageData(x * 2, y * 2, 32, 32).data, out = []
+  const solid = (i, j) => i >= 0 && j >= 0 && i < 16 && j < 16 && px[(j * 64 + i * 2) * 4 + 3] > 100
   const d = 1 / 32, W = [1, 1, 1]
   out.push([[[-0.5, -0.5, d], [0.5, -0.5, d], [0.5, 0.5, d], [-0.5, 0.5, d]], [x, y, x + 16, y + 16], W])
   out.push([[[-0.5, -0.5, -d], [0.5, -0.5, -d], [0.5, 0.5, -d], [-0.5, 0.5, -d]], [x, y, x + 16, y + 16], W.map(v => v * 0.8)])

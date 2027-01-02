@@ -95,7 +95,34 @@ function looks (e) {
   const skin = e.type === 'player' && bot.players[e.username]?.skinData
   const hash = /\/texture\/([0-9a-f]{20,80})$/.exec(skin?.url || '')?.[1]
   if (hash) { out.skin = hash; out.slim = skin.model === 'slim' }
+  // armour and what it holds: main hand, off hand, boots, leggings, chestplate, helmet
+  if (e.equipment?.some(Boolean)) out.gear = e.equipment.map(i => i ? items.item(bot, i) : null)
+  if (e.headYaw !== undefined) out.head = e.headYaw
+  if (e.metadata?.[6] === 5 || e.metadata?.[6] === 'sneaking') out.sneak = true
+  if (e.vehicle) out.sit = true
+  const now = Date.now()
+  if (now - e.swungAt < 300) out.swing = e.swungAt
+  if (now - e.hurtAt < 450) out.hurt = true
+  if (now - e.diedAt < 1500) out.dead = true
+  // colours and professions
+  if (e.name === 'sheep') { const wool = meta('wool') || 0; out.wool = wool & 15; if (wool & 16) out.sheared = true }
+  if (e.name === 'villager' || e.name === 'zombie_villager') {
+    const d = meta('villager_data')
+    if (d) out.variant = `${d.villagerType ?? d.type ?? 2},${d.villagerProfession ?? d.profession ?? 0}`
+  }
+  const variant = meta({ horse: 'type_variant', axolotl: 'variant', parrot: 'variant', llama: 'variant', fox: 'type', mooshroom: 'type' }[e.name])
+  if (typeof variant === 'number') out.variant = variant
+  if (e.name === 'falling_block') out.block = bot.registry.blocksByStateId?.[e.objectData]?.name
+  if (e.type === 'orb') out.orb = true
   return out
+}
+// remember swings, hits and deaths so the page can animate them
+function watchMoves () {
+  if (bot.webWatching) return
+  bot.webWatching = true
+  bot.on('entitySwingArm', e => { e.swungAt = Date.now() })
+  bot.on('entityHurt', e => { e.hurtAt = Date.now() })
+  bot.on('entityDead', e => { e.diedAt = Date.now() })
 }
 // a browser may not use skin pictures straight from Mojang's server, so they pass through here
 const skinCache = new Map()
@@ -111,6 +138,7 @@ async function skinPicture (hash) {
 }
 // everything that changes quickly
 function snapshot () {
+  watchMoves()
   const me = bot.entity.position
   return {
     pos: [me.x, me.y, me.z], yaw: bot.entity.yaw, pitch: bot.entity.pitch, health: bot.health, food: bot.food,
@@ -218,7 +246,7 @@ function manage (a) {
 function handler (req, res) {
   const url = new URL(req.url, 'http://x')
   const send = (code, type, body) => { res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store' }); res.end(body) }
-  if (url.pathname === '/panel.js' || url.pathname === '/inventory.js' || url.pathname === '/hand.js' || url.pathname === '/mobs.js') return send(200, 'text/javascript', fs.readFileSync(path.join(__dirname, url.pathname.slice(1))))
+  if (url.pathname === '/panel.js' || url.pathname === '/inventory.js' || url.pathname === '/hand.js' || url.pathname === '/mobs.js' || url.pathname === '/gear.js' || url.pathname === '/pack.js') return send(200, 'text/javascript', fs.readFileSync(path.join(__dirname, url.pathname.slice(1))))
   if (url.pathname === '/mobs.json') return send(200, 'application/json', fs.readFileSync(path.join(__dirname, 'mobs.json')))
   if (url.pathname === '/') return send(200, 'text/html', fs.readFileSync(path.join(__dirname, 'page.html')))
   fails = fails.filter(t => Date.now() - t < 60000)

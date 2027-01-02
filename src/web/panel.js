@@ -243,6 +243,10 @@ $('panel').append(
         await manage({ do: 'settings', settings: Object.fromEntries([...document.querySelectorAll('#timing input')].map(i => [i.name, i.value])) })
         timingDrawn = false; toast('timing saved')
       }, 'pri')),
+      title('Resource pack'),
+      box(make('p', { id: 'packNow', textContent: 'Normal textures. Choose a Java Edition pack (.zip) to use it on this device.' }),
+        make('input', { type: 'file', accept: '.zip', onchange: e => e.target.files[0] && usePack(e.target.files[0]).catch(err => { document.getElementById('packNow').textContent = err.message }) }),
+        button('Back to normal textures', () => removePack())),
       title('This page'), box(button('Lock', () => { sessionStorage.removeItem('pw'); location.reload() }, 'neg')))),
   make('div', { id: 'bulk' }),
   make('nav', { className: 'nav' }, ...TABS.map(([id, text]) =>
@@ -444,4 +448,5 @@ $('lock').onsubmit = e => {
 $('manage').onclick = () => open_(true)
 if (!pw) lock()
 open_(true)
+  packReady.then(() => { const p = document.getElementById('packNow'); if (p && pack.name) p.textContent = 'Using ' + pack.name })
 })()
