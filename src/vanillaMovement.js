@@ -5,10 +5,20 @@ module.exports = bot => {
   bot.calmUntil = 0
   // 1. the real client says when it is pressed against a wall; mineflayer always says no
   const MOVES = new Set(['position', 'position_look', 'look', 'flying'])
+  // The client also reports it when that changes while it stands still
+  let moved = false, told = false
   const write = bot._client.write
   bot._client.write = function (name, params) {
     if (MOVES.has(name) && params?.flags && bot.entity) {
-      params.flags = { onGround: params.flags.onGround, hasHorizontalCollision: !!bot.entity.isCollidedHorizontally }
+      told = !!bot.entity.isCollidedHorizontally
+      moved = true
+      params.flags = { onGround: params.flags.onGround, hasHorizontalCollision: told }
+    }
+    if (name === 'tick_end') {
+      if (!moved && bot.entity && bot.physicsEnabled && !!bot.entity.isCollidedHorizontally !== told) {
+        bot._client.write('flying', { onGround: bot.entity.onGround, flags: { onGround: bot.entity.onGround } })
+      }
+      moved = false
     }
     return write.call(this, name, params)
   }

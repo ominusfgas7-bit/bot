@@ -4,7 +4,8 @@
 module.exports = bot => {
   bot.once('inject_allowed', () => {
     if (!bot.supportFeature('newPlayerInputPacket')) return
-    let sent = ''
+    let sent = '', sprinting = false
+    // same order as the client's own tick: keys, then start/stop sprinting, then movement
     const send = () => {
       if (bot._client.state !== 'play') return
       const k = name => !!bot.getControlState(name)
@@ -13,9 +14,15 @@ module.exports = bot => {
         jump: k('jump'), shift: k('sneak'), sprint: k('sprint')
       }
       const now = JSON.stringify(inputs)
-      if (now === sent) return
-      sent = now
-      bot._client.write('player_input', { inputs })
+      if (now !== sent) {
+        sent = now
+        bot._client.write('player_input', { inputs })
+      }
+      // the client only sprints while walking forward with enough food
+      const run = inputs.sprint && inputs.forward && !inputs.backward && !(bot.food <= 6)
+      if (run === sprinting) return
+      sprinting = run
+      bot._client.write('entity_action', { entityId: bot.entity.id, actionId: run ? 'start_sprinting' : 'stop_sprinting', jumpBoost: 0 })
     }
     // runs after the physics step and before that tick's position packet
     bot.on('physicsTick', () => {
@@ -23,12 +30,14 @@ module.exports = bot => {
       if (bot.food <= 6 && bot.getControlState('sprint')) bot.setControlState('sprint', false)
       send()
     })
-    // mineflayer's own sneak packet clears the other keys, so send the full set again
+    // mineflayer sends sneak and sprint the moment a key changes, between ticks and without the
+    // other keys. Keep those back: send() reports everything on the next tick, like the client
     const original = bot.setControlState
     bot.setControlState = (control, state) => {
-      original(control, state)
-      if (control === 'sneak') { sent = ''; send() }
+      const write = bot._client.write
+      bot._client.write = () => {}
+      try { original(control, state) } finally { bot._client.write = write }
     }
-    bot.on('respawn', () => { sent = '' })
+    bot.on('respawn', () => { sent = ''; sprinting = false })
   })
 }
