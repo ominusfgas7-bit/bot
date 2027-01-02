@@ -57,8 +57,9 @@ function world () {
           if (!block) { cells.push(0); continue } // chunk not loaded
           if (/(^|_)air$/.test(block.name)) id = 0
           else {
-            const key = block.name + JSON.stringify(block.shapes)
-            if (!ids.has(key)) { ids.set(key, palette.length); palette.push({ n: block.name, b: block.shapes }) }
+            const props = block.getProperties()
+            const key = block.name + JSON.stringify(props) + JSON.stringify(block.shapes)
+            if (!ids.has(key)) { ids.set(key, palette.length); palette.push({ n: block.name, b: block.shapes, p: props }) }
             id = ids.get(key)
           }
           states.set(state, id)
@@ -141,7 +142,7 @@ function snapshot () {
   watchMoves()
   const me = bot.entity.position
   return {
-    pos: [me.x, me.y, me.z], yaw: bot.entity.yaw, pitch: bot.entity.pitch, health: bot.health, food: bot.food,
+    pos: [me.x, me.y, me.z], time: /nether|end/.test(bot.game?.dimension) ? null : bot.time?.timeOfDay, rain: !!bot.isRaining, yaw: bot.entity.yaw, pitch: bot.entity.pitch, health: bot.health, food: bot.food,
     level: bot.experience?.level || 0, offhand: item(bot.inventory.slots[45]), xp: bot.experience?.progress || 0, sneak: !!bot.getControlState('sneak'),
     manual: !!ctx.manual, task: ctx.current || '', slot: bot.quickBarSlot, chat: fleet.selected().chat, window: windowView(), bots: botList(),
     hotbar: bot.inventory.slots.slice(36, 45).map(item),
@@ -246,7 +247,7 @@ function manage (a) {
 function handler (req, res) {
   const url = new URL(req.url, 'http://x')
   const send = (code, type, body) => { res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store' }); res.end(body) }
-  if (url.pathname === '/panel.js' || url.pathname === '/inventory.js' || url.pathname === '/hand.js' || url.pathname === '/mobs.js' || url.pathname === '/gear.js' || url.pathname === '/pack.js') return send(200, 'text/javascript', fs.readFileSync(path.join(__dirname, url.pathname.slice(1))))
+  if (url.pathname === '/panel.js' || url.pathname === '/inventory.js' || url.pathname === '/hand.js' || url.pathname === '/mobs.js' || url.pathname === '/gear.js' || url.pathname === '/pack.js' || url.pathname === '/blocks.js') return send(200, 'text/javascript', fs.readFileSync(path.join(__dirname, url.pathname.slice(1))))
   if (url.pathname === '/mobs.json') return send(200, 'application/json', fs.readFileSync(path.join(__dirname, 'mobs.json')))
   if (url.pathname === '/') return send(200, 'text/html', fs.readFileSync(path.join(__dirname, 'page.html')))
   fails = fails.filter(t => Date.now() - t < 60000)

@@ -65,6 +65,7 @@ const act = body => api('/act', body).catch(() => {})
 const atlas = document.createElement('canvas'); atlas.width = atlas.height = 1024 // 32 px a tile, for sharper resource packs
 const ac = atlas.getContext('2d'); ac.setTransform(2, 0, 0, 2, 0, 0); ac.imageSmoothingEnabled = false; ac.fillStyle = '#fff'; ac.fillRect(0, 0, 16, 16) // tile 0 = plain white
 const tiles = {}; let nextTile = 1, atlasDirty = true
+const animated = [] // water, lava, fire: one square frame after another
 function image (path, ok, fail) {
   const i = new Image(); i.crossOrigin = 'anonymous'; i.onerror = () => fail && fail(); i.src = RAW + path + '.png'
   i.onload = async () => ok(await fromPack([path.replace(/^blocks\//, 'block/').replace(/^items\//, 'item/')], i) || i) // a resource pack wins
@@ -74,7 +75,11 @@ function tile (path) {
   if (path in tiles) return tiles[path]
   const n = tiles[path] = nextTile++, x = (n % 32) * 16, y = (n >> 5) * 16
   ac.fillStyle = '#777'; ac.fillRect(x, y, 16, 16)
-  image(path, i => { ac.clearRect(x, y, 16, 16); ac.drawImage(i, 0, 0, i.width, i.width, x, y, 16, 16); atlasDirty = true; if (world) build() })
+  image(path, i => {
+    ac.clearRect(x, y, 16, 16); ac.drawImage(i, 0, 0, i.width, i.width, x, y, 16, 16); atlasDirty = true
+    if (i.height > i.width) animated.push({ i, x, y, frames: Math.floor(i.height / i.width), at: 0 })
+    if (world) build()
+  })
   return n
 }
 const skin = document.createElement('canvas'); skin.width = skin.height = 64
@@ -101,7 +106,7 @@ function tint (name, face) {
 }
 
 // ---------- WebGL
-const gl = $('gl').getContext('webgl', { antialias: true, powerPreference: 'high-performance' })
+const gl = $('gl').getContext('webgl', { antialias: false, powerPreference: 'high-performance' })
 const shader = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw gl.getShaderInfoLog(s); return s }
 const prog = gl.createProgram()
 gl.attachShader(prog, shader(gl.VERTEX_SHADER, `attribute vec3 p; attribute vec2 t; attribute vec3 c; uniform vec3 eye; uniform vec2 rot; uniform float aspect;
@@ -111,12 +116,14 @@ void main(){ vec3 r = p - eye; float cy = cos(rot.x), sy = sin(rot.x), cp = cos(
   float f = 1.43, n = 0.05, far = 90.0;
   gl_Position = vec4(x*f/aspect, y*f, z*(far+n)/(far-n) - 2.0*far*n/(far-n), z);
   uv = t; col = c; dist = length(r); }`))
-gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, `precision mediump float; uniform sampler2D tex; uniform float alpha; varying vec2 uv; varying vec3 col; varying float dist;
+gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, `precision mediump float; uniform sampler2D tex; uniform float alpha; uniform float day; varying vec2 uv; varying vec3 col; varying float dist;
 void main(){ vec4 k = texture2D(tex, uv); if (k.a < 0.4) discard;
-  vec3 c = k.rgb * col; gl_FragColor = vec4(mix(c, vec3(0.53,0.71,0.96), clamp((dist-18.0)/8.0, 0.0, 1.0)), alpha); }`))
+  vec3 c = k.rgb * col * day; gl_FragColor = vec4(mix(c, vec3(0.53,0.71,0.96) * day, clamp((dist-18.0)/8.0, 0.0, 1.0)), alpha); }`))
 gl.linkProgram(prog); gl.useProgram(prog)
 const loc = n => gl.getUniformLocation(prog, n)
-const uEye = loc('eye'), uRot = loc('rot'), uAspect = loc('aspect'), uAlpha = loc('alpha')
+const uEye = loc('eye'), uRot = loc('rot'), uAspect = loc('aspect'), uAlpha = loc('alpha'), uDay = loc('day')
+gl.uniform1f(uDay, 1)
+gl.depthFunc(gl.LEQUAL) // the grass side overlay sits exactly on the side
 const attrs = [['p', 3, 0], ['t', 2, 12], ['c', 3, 20]].map(([n, size, off]) => [gl.getAttribLocation(prog, n), size, off])
 const texture = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, texture)
 for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v)
@@ -140,14 +147,69 @@ const FACES = [ // name, neighbour, light, corners (0 = low side, 1 = high side)
   ['top', [0, 1, 0], 1, [[0,1,1],[1,1,1],[1,1,0],[0,1,0]]], ['bottom', [0, -1, 0], 0.5, [[0,0,0],[1,0,0],[1,0,1],[0,0,1]]],
   ['south', [0, 0, 1], 0.8, [[0,0,1],[1,0,1],[1,1,1],[0,1,1]]], ['north', [0, 0, -1], 0.8, [[1,0,0],[0,0,0],[0,1,0],[1,1,0]]],
   ['east', [1, 0, 0], 0.65, [[1,0,1],[1,0,0],[1,1,0],[1,1,1]]], ['west', [-1, 0, 0], 0.65, [[0,0,0],[0,0,1],[0,1,1],[0,1,0]]]]
+function tintOf (name, props) {
+  if (name === 'redstone_wire') { const p = (props?.power || 0) / 15; return [0.3 + 0.7 * p, p * p * 0.2, 0] }
+  if (name === 'spruce_leaves') return [0.38, 0.6, 0.38]
+  if (name === 'birch_leaves') return [0.5, 0.65, 0.33]
+  if (/leaves|vine/.test(name)) return [0.47, 0.67, 0.18]
+  if (name === 'lily_pad') return [0.13, 0.5, 0.19]
+  if (/_stem$/.test(name)) return [0.88, 0.78, 0.1]
+  return [0.55, 0.75, 0.35]
+}
+// one rectangle of a block model
+function face (out, q, x, y, z, col, ao) {
+  const tu = (q.tile % 32) * 16, tv = (q.tile >> 5) * 16
+  const order = ao && ao[0] + ao[2] < ao[1] + ao[3] ? [1, 2, 3, 1, 3, 0] : [0, 1, 2, 0, 2, 3]
+  for (const i of order) {
+    const p = q.pts[i], a = (ao ? ao[i] : 1) * q.shade
+    // a hair inside the tile, or the next one shows as thin lines
+    const [u, v] = q.uv[i].map((w, k) => w + Math.sign((q.uv[0][k] + q.uv[2][k]) / 2 - w) * 0.03)
+    out.push(x + p[0], y + p[1], z + p[2], (tu + u) / 512, (tv + v) / 512, col[0] * a, col[1] * a, col[2] * a)
+  }
+}
+const WHITE = [1, 1, 1], SEE_THROUGH = /leaves|glass|ice$|spawner|slime|honey/
 function build () {
   const { size: [sx, sy, sz], cells, palette } = world, s = [], w = []
-  const full = palette.map(p => p.b.length === 1 && p.b[0].join() === '0,0,0,1,1,1' && !/leaves|glass|ice|spawner/.test(p.n))
+  const shapes = palette.map(p => p.n === 'air' || p.n === 'water' || p.n === 'lava' ? null : bake(p.n, p.p || {}))
+  const full = palette.map((p, i) => (shapes[i] ? shapes[i].cube : p.b.length === 1 && p.b[0].join() === '0,0,0,1,1,1') && !SEE_THROUGH.test(p.n))
   const at = (x, y, z) => (x < 0 || y < 0 || z < 0 || x >= sx || y >= sy || z >= sz) ? -1 : cells[(y * sz + z) * sx + x]
   for (let y = 0; y < sy; y++) for (let z = 0; z < sz; z++) for (let x = 0; x < sx; x++) {
     const id = cells[(y * sz + z) * sx + x]
     if (!id) continue
-    const { n, b } = palette[id], l = look(n), fluid = n === 'water' || n === 'lava'
+    const { n, b, p } = palette[id], fluid = n === 'water' || n === 'lava', shape = shapes[id]
+    // plants and blocks standing in water
+    if (p?.waterlogged === true || /^(seagrass|tall_seagrass|kelp|kelp_plant|bubble_column)$/.test(n)) {
+      const t = look('water').top, u = (t % 32) * 16, v = (t >> 5) * 16
+      for (const [name, d, light, corners] of FACES) {
+        const next = at(x + d[0], y + d[1], z + d[2])
+        if (next > 0 && (full[next] || palette[next].n === 'water' || palette[next].p?.waterlogged === true)) continue
+        quad(w, corners.map(k => [x + k[0], y + k[1] * 0.88, z + k[2]]), u, v, u + 16, v + 16, tint('water').map(c => c * light))
+      }
+    }
+    if (shape) {
+      for (const q of shape.quads) {
+        let d = null, ao = null
+        if (q.cull) {
+          d = DIRS[q.cull]
+          const next = at(x + d[0], y + d[1], z + d[2])
+          if (next > 0 && (full[next] || (SEE_THROUGH.test(n) && !/leaves/.test(n) && palette[next].n === n))) continue
+          // darker inner corners, like smooth lighting
+          if (shape.smooth) {
+            const axis = d.findIndex(Boolean), [i, j] = [0, 1, 2].filter(k => k !== axis)
+            const solidAt = v => { const id = at(v[0], v[1], v[2]); return id > 0 && full[id] ? 1 : 0 }
+            ao = q.pts.map(k => {
+              const a = [x + d[0], y + d[1], z + d[2]], b = [...a], c = [...a]
+              a[i] += k[i] > 0.5 ? 1 : -1; b[j] += k[j] > 0.5 ? 1 : -1; c[i] = a[i]; c[j] = b[j]
+              const s1 = solidAt(a), s2 = solidAt(b)
+              return [0.55, 0.7, 0.85, 1][s1 && s2 ? 0 : 3 - s1 - s2 - solidAt(c)]
+            })
+          }
+        }
+        face(s, q, x, y, z, q.tinted ? tintOf(n, p) : WHITE, ao)
+      }
+      continue
+    }
+    const l = look(n)
     if (!b.length && !fluid) { // plants, torches: two crossed pictures
       const u = (l.cross % 32) * 16, v = (l.cross >> 5) * 16, col = tint(n)
       for (const [a, c] of [[0.1, 0.9], [0.9, 0.1]]) quad(s, [[x + 0.1, y, z + a], [x + 0.9, y, z + c], [x + 0.9, y + 1, z + c], [x + 0.1, y + 1, z + a]], u, v, u + 16, v + 16, col)
@@ -357,11 +419,31 @@ function resize () {
 }
 onresize = resize; resize()
 let last = performance.now(), frames = 0, fps = 0, since = last, slowFor = 0, skyAt = null
-function sky () {
+// 1 at noon, dim at night, from the server's clock
+function daylight () {
+  const t = state.time
+  if (t === undefined || t === null) return 1
+  const sun = Math.max(0, Math.min(1, 0.5 + Math.sin(t / 24000 * Math.PI * 2) * 2))
+  return (0.35 + 0.65 * sun) * (state.rain ? 0.8 : 1)
+}
+let frameAt = 0
+function animate (now) {
+  if (now - frameAt < 100 || !animated.length) return
+  frameAt = now
+  for (const a of animated) {
+    a.at = (a.at + 1) % a.frames
+    const w = a.i.width
+    ac.clearRect(a.x, a.y, 16, 16); ac.drawImage(a.i, 0, a.at * w, w, w, a.x, a.y, 16, 16)
+    // only this tile goes to the graphics card, not the whole sheet
+    if (!atlasDirty) { gl.bindTexture(gl.TEXTURE_2D, texture); gl.texSubImage2D(gl.TEXTURE_2D, 0, a.x * 2, a.y * 2, gl.RGBA, gl.UNSIGNED_BYTE, ac.getImageData(a.x * 2, a.y * 2, 32, 32)) }
+  }
+}
+function sky (day) {
   const horizon = Math.round(50 + Math.max(-1.4, Math.min(1.4, Math.tan(cam.pitch))) * 71.5)
-  if (horizon === skyAt) return
-  skyAt = horizon
-  $('gl').style.background = `linear-gradient(#77a8ff ${horizon - 80}%, #b9d6ff ${horizon}%, #87b5f5 ${horizon + 40}%)`
+  if (horizon + ':' + day.toFixed(2) === skyAt) return
+  skyAt = horizon + ':' + day.toFixed(2)
+  const c = (r, g, b) => `rgb(${[r, g, b].map(v => Math.round(v * day * day))})`
+  $('gl').style.background = `linear-gradient(${c(119, 168, 255)} ${horizon - 80}%, ${c(185, 214, 255)} ${horizon}%, ${c(135, 181, 245)} ${horizon + 40}%)`
 }
 function frame (now) {
   requestAnimationFrame(frame)
@@ -385,8 +467,11 @@ function frame (now) {
       cam.pitch += (state.pitch - cam.pitch) * ease
     }
     if (atlasDirty) { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, atlas); atlasDirty = false }
+    animate(now)
     buildMobs(dt)
-    sky()
+    const day = daylight()
+    gl.uniform1f(uDay, day)
+    sky(day)
     gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
     const o = world.origin
     gl.uniform3f(uEye, cam.pos[0] - o[0], cam.pos[1] - o[1] + eye(), cam.pos[2] - o[2])
@@ -563,6 +648,7 @@ onkeyup = e => {
 onblur = () => { for (const k of Object.keys(keys)) press(k, false); attack(false) }
 </script>
 <script src="/inventory.js"></script>
+<script src="/blocks.js"></script>
 <script src="/gear.js"></script>
 <script src="/hand.js"></script>
 <script src="/mobs.js"></script>
